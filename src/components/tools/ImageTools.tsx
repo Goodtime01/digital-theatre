@@ -128,3 +128,99 @@ function ImageCompressorTool() {
     </div>
   );
 }
+
+
+function ImageResizerTool() {
+  const [file, setFile] = useState<File | null>(null);
+  const [width, setWidth] = useState(1080);
+  const [height, setHeight] = useState(1080);
+  const [doneBlob, setDoneBlob] = useState<Blob | null>(null);
+
+  const resize = async () => {
+    if (!file) return;
+    const { allowed } = consumeUsage();
+    if (!allowed) return;
+    const img = new Image();
+    img.src = URL.createObjectURL(file);
+    await new Promise<void>((res) => (img.onload = () => res()));
+    const canvas = document.createElement("canvas");
+    canvas.width = width; canvas.height = height;
+    canvas.getContext("2d")!.drawImage(img, 0, 0, width, height);
+    canvas.toBlob((blob) => blob && setDoneBlob(blob), "image/png");
+  };
+
+  return (
+    <div className="space-y-4">
+      <label className="flex cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed border-emerald-300 bg-emerald-50/50 p-6 text-center">
+        <Upload className="h-8 w-8 text-emerald-600" />
+        <span className="mt-2 text-sm font-bold text-slate-800">{file ? file.name : "Upload Image to Resize"}</span>
+        <input type="file" accept="image/*" className="hidden" onChange={(e) => setFile(e.target.files?.[0] || null)} />
+      </label>
+      <div className="flex flex-wrap gap-2">
+        {[
+          { label: "Instagram (1080×1080)", w: 1080, h: 1080 },
+          { label: "WhatsApp DP (500×500)", w: 500, h: 500 },
+          { label: "Passport (600×600)", w: 600, h: 600 },
+          { label: "YouTube (1280×720)", w: 1280, h: 720 },
+        ].map((p) => (
+          <button key={p.label} type="button" onClick={() => { setWidth(p.w); setHeight(p.h); }} className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700">
+            {p.label}
+          </button>
+        ))}
+      </div>
+      <div className="grid grid-cols-2 gap-3">
+        <div><label className="text-xs font-bold text-slate-700">Width (px)</label><input type="number" value={width} onChange={(e) => setWidth(Number(e.target.value))} className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm" /></div>
+        <div><label className="text-xs font-bold text-slate-700">Height (px)</label><input type="number" value={height} onChange={(e) => setHeight(Number(e.target.value))} className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm" /></div>
+      </div>
+      <button onClick={resize} disabled={!file} className="rounded-xl bg-emerald-600 px-6 py-3 text-sm font-bold text-white disabled:opacity-50">Resize Image</button>
+      {doneBlob && (
+        <button onClick={() => downloadBlob(doneBlob, `resized-${width}x${height}.png`)} className="ml-3 inline-flex items-center gap-2 rounded-xl bg-slate-900 px-5 py-3 text-sm font-bold text-white">
+          <Download className="h-4 w-4" /> Download ({width}×{height})
+        </button>
+      )}
+    </div>
+  );
+}
+
+function ImageConverterTool() {
+  const [file, setFile] = useState<File | null>(null);
+  const [format, setFormat] = useState<"image/png" | "image/jpeg" | "image/webp">("image/png");
+  const [doneBlob, setDoneBlob] = useState<Blob | null>(null);
+
+  const convert = async () => {
+    if (!file) return;
+    const { allowed } = consumeUsage();
+    if (!allowed) return;
+    const img = new Image();
+    img.src = URL.createObjectURL(file);
+    await new Promise<void>((res) => (img.onload = () => res()));
+    const canvas = document.createElement("canvas");
+    canvas.width = img.width; canvas.height = img.height;
+    const ctx = canvas.getContext("2d")!;
+    if (format === "image/jpeg") { ctx.fillStyle = "#ffffff"; ctx.fillRect(0, 0, canvas.width, canvas.height); }
+    ctx.drawImage(img, 0, 0);
+    canvas.toBlob((blob) => blob && setDoneBlob(blob), format, 0.92);
+  };
+
+  const ext = format.split("/")[1];
+  return (
+    <div className="space-y-4">
+      <label className="flex cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed border-emerald-300 bg-emerald-50/50 p-6 text-center">
+        <Upload className="h-8 w-8 text-emerald-600" />
+        <span className="mt-2 text-sm font-bold text-slate-800">{file ? file.name : "Upload JPG, PNG or WEBP Image"}</span>
+        <input type="file" accept="image/*" className="hidden" onChange={(e) => setFile(e.target.files?.[0] || null)} />
+      </label>
+      <select value={format} onChange={(e) => setFormat(e.target.value as "image/png" | "image/jpeg" | "image/webp")} className="w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm font-semibold">
+        <option value="image/png">Convert to PNG</option>
+        <option value="image/jpeg">Convert to JPG</option>
+        <option value="image/webp">Convert to WEBP</option>
+      </select>
+      <button onClick={convert} disabled={!file} className="rounded-xl bg-emerald-600 px-6 py-3 text-sm font-bold text-white disabled:opacity-50">Convert Now</button>
+      {doneBlob && (
+        <button onClick={() => downloadBlob(doneBlob, `converted.${ext === "jpeg" ? "jpg" : ext}`)} className="ml-3 inline-flex items-center gap-2 rounded-xl bg-slate-900 px-5 py-3 text-sm font-bold text-white">
+          <Download className="h-4 w-4" /> Download .{ext === "jpeg" ? "jpg" : ext}
+        </button>
+      )}
+    </div>
+  );
+}
