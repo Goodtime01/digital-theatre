@@ -1,0 +1,8 @@
+[{
+      "relation": ["delegate_permission/common.handle_all_urls"],
+      "target": {
+        "namespace": "android_app",
+        "package_name": "app.vercel.digital_theatre.twa",
+        "sha256_cert_fingerprints": ["2A:4E:BF:BD:13:82:B9:C6:44:3E:74:32:BA:0D:81:22:D6:75:28:C8:74:0D:93:06:05:47:42:F2:81:CD:13:D4"]
+      }
+    }]
