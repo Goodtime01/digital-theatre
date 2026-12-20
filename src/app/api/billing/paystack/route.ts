@@ -5,7 +5,9 @@ export async function POST(req: Request) {
     const { email, callbackUrl } = await req.json();
     const secret = process.env.PAYSTACK_SECRET_KEY;
     if (!secret) return NextResponse.json({ error: "Paystack key not configured." }, { status: 500 });
-    if (!email || !String(email).includes("@")) return NextResponse.json({ error: "Enter a valid email address." }, { status: 400 });
+    if (!email || !String(email).includes("@")) {
+      return NextResponse.json({ error: "Enter a valid email address." }, { status: 400 });
+    }
 
     const res = await fetch("https://api.paystack.co/transaction/initialize", {
       method: "POST",
@@ -18,6 +20,7 @@ export async function POST(req: Request) {
         metadata: { plan: "hustler_pro_monthly" },
       }),
     });
+
     const data = await res.json();
     if (!res.ok || !data.status) {
       return NextResponse.json({ error: data?.message || "Could not start Paystack payment." }, { status: 400 });
@@ -51,10 +54,10 @@ export async function GET(req: Request) {
       });
       const data = await res.json();
       const target = email.trim().toLowerCase();
-      const cutoff = Date.now() - 31 * 86400 * 1000;
+      const thirtyOneDaysAgo = Date.now() - 31 * 86400 * 1000;
       const found = Array.isArray(data?.data) && data.data.some(
         (tx: { customer?: { email?: string }; paid_at?: string }) =>
-          tx.customer?.email?.toLowerCase() === target && new Date(tx.paid_at || 0).getTime() > cutoff
+          tx.customer?.email?.toLowerCase() === target && new Date(tx.paid_at || 0).getTime() > thirtyOneDaysAgo
       );
       return NextResponse.json({ active: Boolean(found) });
     }
