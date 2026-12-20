@@ -66,3 +66,120 @@ function LoanCalculatorTool() {
     </div>
   );
 }
+
+
+
+
+interface MemberRow { id: string; name: string; paidThisRound: boolean; collected: boolean; }
+
+function SavingsTrackerTool() {
+  const [groupName, setGroupName] = useState("Office Ajo / Contribution");
+  const [contribution, setContribution] = useState(10000);
+  const [newName, setNewName] = useState("");
+  const [members, setMembers] = useState<MemberRow[]>([
+    { id: "1", name: "Member 1 (You)", paidThisRound: true, collected: false },
+    { id: "2", name: "Member 2", paidThisRound: false, collected: false },
+  ]);
+
+  useEffect(() => {
+    const saved = loadOfflineWork<{ groupName: string; contribution: number; members: MemberRow[] }>("savings");
+    if (saved) { setGroupName(saved.groupName); setContribution(saved.contribution); setMembers(saved.members); }
+  }, []);
+
+  const persist = (g: string, c: number, m: MemberRow[]) => saveOfflineWork("savings", { groupName: g, contribution: c, members: m });
+
+  const addMember = () => {
+    if (!newName.trim()) return;
+    const next = [...members, { id: String(Date.now()), name: newName.trim(), paidThisRound: false, collected: false }];
+    setMembers(next); setNewName(""); persist(groupName, contribution, next);
+  };
+
+  const toggle = (id: string, field: "paidThisRound" | "collected") => {
+    const next = members.map((m) => (m.id === id ? { ...m, [field]: !m[field] } : m));
+    setMembers(next); persist(groupName, contribution, next);
+  };
+
+  const paidCount = members.filter((m) => m.paidThisRound).length;
+
+  return (
+    <div className="space-y-4">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <input value={groupName} onChange={(e) => { setGroupName(e.target.value); persist(e.target.value, contribution, members); }} placeholder="Group Name" className="rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm font-semibold" />
+        <input type="number" value={contribution} onChange={(e) => { const v = Number(e.target.value); setContribution(v); persist(groupName, v, members); }} placeholder="Amount per person" className="rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm" />
+      </div>
+      <div className="grid grid-cols-2 gap-3 rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-sm">
+        <div><div className="text-xs text-emerald-800">Paid This Round</div><div className="text-lg font-extrabold">{(paidCount * contribution).toLocaleString()} / {(members.length * contribution).toLocaleString()}</div></div>
+        <div><div className="text-xs text-emerald-800">Members Paid</div><div className="text-lg font-extrabold text-emerald-700">{paidCount} of {members.length}</div></div>
+      </div>
+      <div className="flex gap-2">
+        <input value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="Add member name..." className="flex-1 rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm" />
+        <button onClick={addMember} className="inline-flex items-center gap-1 rounded-xl bg-emerald-600 px-4 py-2.5 text-xs font-bold text-white"><Plus className="h-4 w-4" /> Add</button>
+      </div>
+      <div className="space-y-2">
+        {members.map((m, idx) => (
+          <div key={m.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white p-3">
+            <span className="text-sm font-bold text-slate-800">{idx + 1}. {m.name}</span>
+            <div className="flex items-center gap-2">
+              <button onClick={() => toggle(m.id, "paidThisRound")} className={`rounded-lg px-2.5 py-1.5 text-xs font-bold ${m.paidThisRound ? "bg-emerald-600 text-white" : "bg-slate-100 text-slate-600"}`}>{m.paidThisRound ? "✓ Paid" : "Mark Paid"}</button>
+              <button onClick={() => toggle(m.id, "collected")} className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-bold ${m.collected ? "bg-amber-500 text-white" : "bg-slate-100 text-slate-600"}`}><CheckCircle2 className="h-3.5 w-3.5" /> {m.collected ? "Collected" : "Not Collected"}</button>
+              <button onClick={() => { const next = members.filter((x) => x.id !== m.id); setMembers(next); persist(groupName, contribution, next); }} className="rounded p-1 text-red-500"><Trash2 className="h-4 w-4" /></button>
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+const FALLBACK_RATES: Record<string, number> = {
+  USD: 1, NGN: 1550, GBP: 0.79, EUR: 0.92, GHS: 15.2, KES: 129, ZAR: 18.1, CAD: 1.4, INR: 85, AED: 3.67,
+};
+
+function CurrencyConverterTool() {
+  const [amount, setAmount] = useState(100);
+  const [from, setFrom] = useState("USD");
+  const [to, setTo] = useState("NGN");
+  const [rates, setRates] = useState<Record<string, number>>(FALLBACK_RATES);
+  const [sourceNote, setSourceNote] = useState("Loading live rates...");
+
+  const fetchRates = async () => {
+    try {
+      const res = await fetch("https://open.er-api.com/v6/latest/USD");
+      const data = await res.json();
+      if (data?.rates) {
+        setRates(data.rates);
+        localStorage.setItem("ht_fx_rates", JSON.stringify({ rates: data.rates, time: new Date().toLocaleString() }));
+        setSourceNote(`Live rates updated: ${new Date().toLocaleTimeString()}`);
+      }
+    } catch {
+      const cached = localStorage.getItem("ht_fx_rates");
+      if (cached) { const p = JSON.parse(cached); setRates(p.rates); setSourceNote(`Cached rates (${p.time})`); }
+      else setSourceNote("Using fallback rates");
+    }
+  };
+
+  useEffect(() => { fetchRates(); }, []);
+  const converted = ((amount || 0) / (rates[from] || 1)) * (rates[to] || 1);
+  const codes = ["USD", "NGN", "GBP", "EUR", "GHS", "KES", "ZAR", "CAD", "INR", "AED"];
+
+  return (
+    <div className="space-y-4">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+        <input type="number" value={amount} onChange={(e) => setAmount(Number(e.target.value))} className="rounded-xl border border-slate-300 px-4 py-3 text-sm font-bold" />
+        <select value={from} onChange={(e) => setFrom(e.target.value)} className="rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm font-bold">{codes.map((c) => <option key={c} value={c}>{c}</option>)}</select>
+        <select value={to} onChange={(e) => setTo(e.target.value)} className="rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm font-bold">{codes.map((c) => <option key={c} value={c}>{c}</option>)}</select>
+      </div>
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-emerald-200 bg-emerald-50 p-5">
+        <div>
+          <div className="text-xs font-semibold text-emerald-800">{amount.toLocaleString()} {from} =</div>
+          <div className="text-3xl font-extrabold text-slate-900">{converted.toLocaleString(undefined, { maximumFractionDigits: 2 })} {to}</div>
+          <div className="mt-1 text-xs text-slate-500">{sourceNote}</div>
+        </div>
+        <div className="flex gap-2">
+          <button onClick={() => { consumeUsage(); setFrom(to); setTo(from); }} className="inline-flex items-center gap-1 rounded-xl border border-emerald-300 bg-white px-3.5 py-2 text-xs font-bold text-emerald-700"><ArrowLeftRight className="h-4 w-4" /> Swap</button>
+          <button onClick={fetchRates} className="inline-flex items-center gap-1 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-bold text-white"><RefreshCw className="h-3.5 w-3.5" /> Refresh</button>
+        </div>
+      </div>
+    </div>
+  );
+}
