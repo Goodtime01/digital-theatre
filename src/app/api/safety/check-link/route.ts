@@ -17,7 +17,9 @@ export async function POST(req: Request) {
     if (!/^https?:\/\//i.test(input)) input = "https://" + input;
 
     let parsed: URL;
-    try { parsed = new URL(input); } catch {
+    try {
+      parsed = new URL(input);
+    } catch {
       return NextResponse.json({ error: "That does not look like a valid web link." }, { status: 400 });
     }
 
@@ -26,12 +28,30 @@ export async function POST(req: Request) {
     const flags: string[] = [];
     let score = 0;
 
-    if (parsed.protocol !== "https:") { score += 20; flags.push("Uses insecure HTTP instead of HTTPS."); }
-    if (/^\d{1,3}(\.\d{1,3}){3}$/.test(host)) { score += 45; flags.push("Uses a raw IP address instead of a real domain name."); }
-    if (host.includes("xn--")) { score += 40; flags.push("Uses Punycode characters (possible look-alike domain)."); }
-    if (parsed.username || parsed.password) { score += 40; flags.push("Contains hidden login credentials (@ symbol)."); }
-    if (RISKY_TLDS.some((tld) => host.endsWith(tld))) { score += 25; flags.push("Uses a high-risk domain extension."); }
-    if (SHORTENERS.some((s) => host === s || host.endsWith("." + s))) { score += 15; flags.push("Link shortener hides the real destination."); }
+    if (parsed.protocol !== "https:") {
+      score += 20;
+      flags.push("Uses insecure HTTP instead of HTTPS.");
+    }
+    if (/^\d{1,3}(\.\d{1,3}){3}$/.test(host)) {
+      score += 45;
+      flags.push("Uses a raw IP address instead of a domain name.");
+    }
+    if (host.includes("xn--")) {
+      score += 40;
+      flags.push("Uses Punycode characters (look-alike domain trick).");
+    }
+    if (parsed.username || parsed.password) {
+      score += 40;
+      flags.push("Contains hidden login credentials (@ symbol).");
+    }
+    if (RISKY_TLDS.some((tld) => host.endsWith(tld))) {
+      score += 25;
+      flags.push("Uses a domain extension frequently abused by scammers.");
+    }
+    if (SHORTENERS.some((s) => host === s || host.endsWith("." + s))) {
+      score += 15;
+      flags.push("Link shortener hides the real destination website.");
+    }
 
     for (const brand of IMPERSONATED_BRANDS) {
       if (fullLower.includes(brand) && !host.endsWith(`${brand}.com`) && !host.endsWith(`${brand}.ng`) && !host.endsWith(`${brand}.co`)) {
@@ -42,7 +62,10 @@ export async function POST(req: Request) {
     }
 
     const matchedScamWords = SCAM_KEYWORDS.filter((w) => fullLower.includes(w));
-    if (matchedScamWords.length > 0) { score += 25; flags.push(`Contains scam phrases: ${matchedScamWords.join(", ")}.`); }
+    if (matchedScamWords.length > 0) {
+      score += 25;
+      flags.push(`Contains common scam phrases: ${matchedScamWords.join(", ")}.`);
+    }
 
     let finalUrl = parsed.href;
     let reachable = false;
@@ -77,13 +100,20 @@ export async function POST(req: Request) {
           score = 100;
           flags.unshift("BLOCKED BY GOOGLE SAFE BROWSING: Known phishing or malware site!");
         }
-      } catch { /* ignore */ }
+      } catch {
+        // Ignore GSB timeout
+      }
     }
 
     const clampedScore = Math.min(100, score);
     const verdict = clampedScore >= 50 ? "High Risk — Likely Scam" : clampedScore >= 20 ? "Suspicious — Be Careful" : "Looks Safe";
+
     return NextResponse.json({
-      verdict, riskScore: clampedScore, host, finalUrl, reachable,
+      verdict,
+      riskScore: clampedScore,
+      host,
+      finalUrl,
+      reachable,
       flags: flags.length ? flags : ["No obvious phishing patterns found. Always verify before entering PINs."],
     });
   } catch {
