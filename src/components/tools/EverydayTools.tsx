@@ -85,3 +85,120 @@ function SolarCalculatorTool() {
     </div>
   );
 }
+
+
+
+
+function QrCodeTool() {
+  const [text, setText] = useState("https://");
+  const [qrUrl, setQrUrl] = useState("");
+
+  const generate = async () => {
+    if (!text.trim()) return;
+    const { allowed } = consumeUsage();
+    if (!allowed) return;
+    const QRCode = await import("qrcode");
+    setQrUrl(await QRCode.toDataURL(text.trim(), { width: 400, margin: 2 }));
+  };
+
+  return (
+    <div className="space-y-4">
+      <input value={text} onChange={(e) => setText(e.target.value)} placeholder="Paste link, phone number, Wi-Fi, or text..." className="w-full rounded-xl border border-slate-300 px-4 py-3 text-sm" />
+      <button onClick={generate} className="rounded-xl bg-emerald-600 px-6 py-3 text-sm font-bold text-white">Generate QR Code</button>
+      {qrUrl && (
+        <div className="space-y-3">
+          <img src={qrUrl} alt="QR Code" className="h-52 w-52 rounded-2xl border bg-white p-3" />
+          <a href={qrUrl} download="qrcode.png" className="inline-flex items-center gap-2 rounded-xl bg-slate-900 px-5 py-2.5 text-xs font-bold text-white"><Download className="h-4 w-4" /> Download PNG</a>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function PasswordGenTool() {
+  const [length, setLength] = useState(14);
+  const [symbols, setSymbols] = useState(true);
+  const [pw, setPw] = useState("");
+  const [copied, setCopied] = useState(false);
+
+  const generate = () => {
+    const chars = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789" + (symbols ? "!@#$%&*?" : "");
+    const arr = crypto.getRandomValues(new Uint32Array(length));
+    setPw(Array.from(arr, (n) => chars[n % chars.length]).join(""));
+  };
+
+  return (
+    <div className="space-y-4">
+      <div className="flex items-center justify-between">
+        <label className="text-xs font-bold text-slate-700">Length: {length} characters</label>
+        <label className="flex items-center gap-2 text-xs font-semibold"><input type="checkbox" checked={symbols} onChange={(e) => setSymbols(e.target.checked)} /> Include Symbols</label>
+      </div>
+      <input type="range" min={8} max={32} value={length} onChange={(e) => setLength(Number(e.target.value))} className="w-full accent-emerald-600" />
+      <button onClick={generate} className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-6 py-3 text-sm font-bold text-white"><RefreshCw className="h-4 w-4" /> Generate Password</button>
+      {pw && (
+        <div className="flex items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50 p-4">
+          <code className="break-all text-base font-extrabold text-slate-900">{pw}</code>
+          <button onClick={() => { navigator.clipboard.writeText(pw); setCopied(true); setTimeout(() => setCopied(false), 1500); }} className="shrink-0 rounded-lg bg-emerald-600 px-3 py-2 text-xs font-bold text-white">
+            {copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function AgeCalculatorTool() {
+  const [dob, setDob] = useState("1998-05-15");
+  const birth = new Date(dob);
+  const now = new Date();
+  let years = now.getFullYear() - birth.getFullYear();
+  let months = now.getMonth() - birth.getMonth();
+  let days = now.getDate() - birth.getDate();
+  if (days < 0) { months--; days += new Date(now.getFullYear(), now.getMonth(), 0).getDate(); }
+  if (months < 0) { years--; months += 12; }
+  const nextBday = new Date(now.getFullYear(), birth.getMonth(), birth.getDate());
+  if (nextBday < now) nextBday.setFullYear(now.getFullYear() + 1);
+  const daysUntil = Math.ceil((nextBday.getTime() - now.getTime()) / 86400000);
+
+  return (
+    <div className="space-y-4">
+      <div><label className="text-xs font-bold text-slate-700">Date of Birth</label><input type="date" value={dob} onChange={(e) => setDob(e.target.value)} className="mt-1 w-full rounded-xl border border-slate-300 px-4 py-3 text-sm" /></div>
+      {!isNaN(birth.getTime()) && (
+        <div className="grid grid-cols-2 gap-3 rounded-2xl border border-emerald-200 bg-emerald-50 p-4">
+          <div><div className="text-xs text-emerald-800">Exact Age</div><div className="text-xl font-extrabold">{years}y {months}m {days}d</div></div>
+          <div><div className="text-xs text-emerald-800">Next Birthday In</div><div className="text-xl font-extrabold text-emerald-700">{daysUntil} days</div></div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function LoveCalculatorTool() {
+  const [n1, setN1] = useState("");
+  const [n2, setN2] = useState("");
+  const [score, setScore] = useState<number | null>(null);
+
+  const calc = () => {
+    if (!n1.trim() || !n2.trim()) return;
+    const str = [n1.trim().toLowerCase(), n2.trim().toLowerCase()].sort().join("❤");
+    let hash = 0;
+    for (let i = 0; i < str.length; i++) hash = (hash * 31 + str.charCodeAt(i)) % 101;
+    setScore(Math.max(35, hash));
+  };
+
+  return (
+    <div className="space-y-4">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <input value={n1} onChange={(e) => setN1(e.target.value)} placeholder="First Name" className="rounded-xl border border-slate-300 px-4 py-3 text-sm" />
+        <input value={n2} onChange={(e) => setN2(e.target.value)} placeholder="Second Name" className="rounded-xl border border-slate-300 px-4 py-3 text-sm" />
+      </div>
+      <button onClick={calc} className="rounded-xl bg-emerald-600 px-6 py-3 text-sm font-bold text-white">Calculate Match %</button>
+      {score !== null && (
+        <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-5 text-center">
+          <div className="text-4xl font-extrabold text-emerald-700">{score}% ❤️</div>
+          <p className="mt-1 text-sm font-semibold text-slate-700">{score >= 80 ? "Perfect match! Pure vibes." : score >= 60 ? "Strong connection!" : "Keep building communication!"}</p>
+        </div>
+      )}
+    </div>
+  );
+}
