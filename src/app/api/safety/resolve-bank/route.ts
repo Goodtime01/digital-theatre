@@ -15,7 +15,7 @@ export async function POST(req: Request) {
       if (!paystackKey) {
         return NextResponse.json({
           liveResolved: false,
-          message: "Live bank lookup needs PAYSTACK_SECRET_KEY in Render Environment Variables.",
+          message: "Live bank name lookup needs PAYSTACK_SECRET_KEY in Render Environment Variables.",
         });
       }
       const res = await fetch(
