@@ -11,11 +11,12 @@ export async function POST(req: Request) {
       grammar: `Fix all grammar, spelling, and punctuation errors in the text below. Return only the corrected text:\n\n${input}`,
       rewrite: `Rewrite the text below in a ${option || "Professional"} tone. Return only the rewritten text:\n\n${input}`,
       summarize: `Summarize the text below into 3 to 5 clear, short bullet points:\n\n${input}`,
-      pidgin: `Translate the text/advert below into natural, catchy Nigerian Pidgin English suitable for social media captions and customers. Return only the Pidgin version:\n\n${input}`,
+      pidgin: `Translate the text/advert below into natural, catchy Nigerian Pidgin English suitable for social media captions. Return only the Pidgin version:\n\n${input}`,
       ng_translate: `Translate the business message below from English into natural ${option || "Yoruba"}. Return only the translation:\n\n${input}`,
       global_translate: `Translate the text below into natural ${option || "French"}. Return only the translation:\n\n${input}`,
       cover_letter: `Write a crisp, persuasive job cover letter based on these details:\n\n${input}`,
     };
+
     const prompt = prompts[task] || input;
 
     const geminiKey = process.env.GEMINI_API_KEY;
