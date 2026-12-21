@@ -4,46 +4,23 @@ import { consumeUsage } from "@/lib/appState";
 import { Copy, Check, Download, Languages, Loader2 } from "lucide-react";
 
 const PIDGIN_RULES: [RegExp, string][] = [
-  [/\bgood morning\b/gi, "how far / morning o"], [/\bhow much is it\b/gi, "how much e be"],
-  [/\bbuy now\b/gi, "carry your own now"], [/\bfree delivery\b/gi, "free waybill / delivery dey free"],
-  [/\bdelivery\b/gi, "waybill"], [/\bavailable\b/gi, "dey ground"], [/\blimited stock\b/gi, "e no remain plenty again o"],
+  [/\bwe don't want\b/gi, "we no want"], [/\bi don't want\b/gi, "I no want"],
+  [/\bgood morning\b/gi, "morning o"], [/\bhow much is it\b/gi, "how much e be"],
+  [/\bbuy now\b/gi, "carry your own now"], [/\bfree delivery\b/gi, "free waybill"],
+  [/\bdelivery\b/gi, "waybill"], [/\bavailable\b/gi, "dey ground"],
   [/\bdon't miss out\b/gi, "no dull yourself o"], [/\bmessage us\b/gi, "enter our DM"],
   [/\border now\b/gi, "drop your order sharp-sharp"], [/\bvery good\b/gi, "correct well-well"],
-  [/\boriginal\b/gi, "ogbonge original"], [/\baffordable\b/gi, "price wey no go tear pocket"],
-  [/\bwe have\b/gi, "we get"], [/\byou can\b/gi, "you fit"], [/\bplease\b/gi, "abeg"],
-  [/\bthank you\b/gi, "we appreciate you well-well"], [/\bmoney\b/gi, "kudi / bar"], [/\bfriend\b/gi, "my guy"],
+  [/\bwe have\b/gi, "we get"], [/\byou can\b/gi, "you fit"],
+  [/\bplease\b/gi, "abeg"], [/\bthank you\b/gi, "we appreciate you"],
 ];
 
-const LOCAL_PHRASEBOOK: Record<string, Record<string, string>> = {
-  Yoruba: {
-    "good morning": "E kaaro", "thank you": "E se gan", "how much": "Eelo ni", "please": "E jowo",
-    "available": "O wa ni ile", "welcome": "E kaabo", "send account number": "E fi nomba akaunti ranse", "payment received": "A ti gba owo yin",
-  },
-  Hausa: {
-    "good morning": "Ina kwana", "thank you": "Na gode sosai", "how much": "Nawa ne", "please": "Don Allah",
-    "available": "Yana nan", "welcome": "Barka da zuwa", "send account number": "Aiko da lambar asusu", "payment received": "Mun karbi kudi",
-  },
-  Igbo: {
-    "good morning": "Ututu oma", "thank you": "Daalu nke ukwuu", "how much": "Ego ole", "please": "Biko",
-    "available": "O di n'aka", "welcome": "Nnoo", "send account number": "Zitere m akara akauntu gi", "payment received": "Anyi anatala ego gi",
-  },
-};
-
-function offlineTranslate(slug: string, text: string, target: string): string {
-  const lower = text.trim().toLowerCase();
+function offlineTranslate(slug: string, text: string): string {
   if (slug === "pidgin-translator") {
     let out = text;
     PIDGIN_RULES.forEach(([re, rep]) => { out = out.replace(re, rep); });
     return out;
   }
-  if (slug === "nigerian-language-translator") {
-    const dict = LOCAL_PHRASEBOOK[target] || LOCAL_PHRASEBOOK.Yoruba;
-    for (const [k, v] of Object.entries(dict)) {
-      if (lower.includes(k)) return `${v} (${target})`;
-    }
-    return `Quick ${target} Business Phrases:\n` + Object.entries(dict).map(([k, v]) => `• ${k} → ${v}`).join("\n");
-  }
-  return "Connect to the internet for full Spanish / French / Portuguese translation.";
+  return "";
 }
 
 export default function LanguageTools({ slug }: { slug: string }) {
@@ -51,6 +28,7 @@ export default function LanguageTools({ slug }: { slug: string }) {
   const [target, setTarget] = useState(defaultTarget);
   const [input, setInput] = useState("");
   const [output, setOutput] = useState("");
+  const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState(false);
 
@@ -60,16 +38,21 @@ export default function LanguageTools({ slug }: { slug: string }) {
     if (!input.trim()) return;
     const { allowed } = consumeUsage();
     if (!allowed) return;
-    setBusy(true);
+    setBusy(true); setError(""); setOutput("");
     try {
       if (navigator.onLine) {
         const res = await fetch("/api/ai/process", {
-          method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ task, text: input, option: target }),
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ task, text: input, option: target }),
         });
         const data = await res.json();
         if (data?.result) { setOutput(data.result); return; }
       }
-      setOutput(offlineTranslate(slug, input, target));
+      const off = offlineTranslate(slug, input);
+      if (off) setOutput(off);
+      else setError("Could not reach live translator right now. Check your internet connection and try again.");
+    } catch {
+      setError("Translation request failed. Please try again.");
     } finally { setBusy(false); }
   };
 
@@ -84,10 +67,11 @@ export default function LanguageTools({ slug }: { slug: string }) {
           )}
         </select>
       )}
-      <textarea rows={5} value={input} onChange={(e) => setInput(e.target.value)} placeholder="Type your English advert, caption, or message..." className="w-full rounded-xl border border-slate-300 p-3.5 text-sm outline-none focus:border-emerald-500" />
+      <textarea rows={5} value={input} onChange={(e) => setInput(e.target.value)} placeholder="Type exact word or sentence to translate..." className="w-full rounded-xl border border-slate-300 p-3.5 text-sm outline-none focus:border-emerald-500" />
       <button onClick={translate} disabled={!input.trim() || busy} className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-6 py-3 text-sm font-bold text-white disabled:opacity-50">
         {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Languages className="h-4 w-4" />} Translate to {target}
       </button>
+      {error && <p className="text-sm font-medium text-red-600">{error}</p>}
       {output && (
         <div className="space-y-3">
           <textarea rows={5} value={output} onChange={(e) => setOutput(e.target.value)} className="w-full rounded-xl border border-emerald-200 bg-emerald-50/40 p-3.5 text-sm" />
