@@ -6,7 +6,7 @@ import { CURRENCIES, CurrencyCode, detectDefaultCurrency } from "@/lib/appState"
 export default function PricingPage() {
   const [currency, setCurrency] = useState<CurrencyCode>("USD");
   const [email, setEmail] = useState("");
-  const [restoreInput, setRestoreInput] = useState("");
+  const [restoreEmail, setRestoreEmail] = useState("");
   const [isPro, setIsPro] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
@@ -27,7 +27,8 @@ export default function PricingPage() {
             localStorage.setItem("ht_is_pro", "true");
             setIsPro(true);
             window.dispatchEvent(new Event("ht-usage-updated"));
-            setMessage("Payment verified! ∞ Unlimited Pro is now active.");
+            window.dispatchEvent(new Event("ht-work-saved"));
+            setMessage("Payment verified! Hustler Pro (∞ Unlimited) is now active on this device.");
           } else {
             setMessage("Payment was not completed.");
           }
@@ -39,7 +40,8 @@ export default function PricingPage() {
 
   const startPaystack = async () => {
     if (!email.includes("@")) return setMessage("Please enter a valid email address.");
-    setBusy(true); setMessage("");
+    setBusy(true);
+    setMessage("");
     try {
       const res = await fetch("/api/billing/paystack", {
         method: "POST",
@@ -49,35 +51,46 @@ export default function PricingPage() {
       const data = await res.json();
       if (data.url) window.location.href = data.url;
       else setMessage(data.error || "Could not open Paystack checkout.");
-    } finally { setBusy(false); }
+    } finally {
+      setBusy(false);
+    }
   };
 
-  const restoreOrOwnerUnlock = async () => {
-    const val = restoreInput.trim();
-    if (!val) return setMessage("Enter your paid email or Owner Unlock Code.");
-    setBusy(true); setMessage("");
+  const restorePro = async () => {
+    if (!restoreEmail.trim()) return setMessage("Enter your payment email or Owner Secret Code.");
+    setBusy(true);
+    setMessage("");
     try {
-      const query = val.includes("@")
-        ? `email=${encodeURIComponent(val)}`
-        : `ownerCode=${encodeURIComponent(val)}`;
-      const res = await fetch(`/api/billing/paystack?${query}`);
+      const res = await fetch(
+        `/api/billing/paystack?email=${encodeURIComponent(restoreEmail.trim())}`
+      );
       const data = await res.json();
       if (data.active) {
         localStorage.setItem("ht_is_pro", "true");
         setIsPro(true);
+        setRestoreEmail("");
         window.dispatchEvent(new Event("ht-usage-updated"));
-        setMessage(data.owner ? "Welcome Boss! ∞ Unlimited Owner access activated." : "Pro subscription restored!");
+        window.dispatchEvent(new Event("ht-work-saved"));
+        setMessage(
+          data.owner
+            ? "Owner access unlocked! ∞ Unlimited mode is now active on this device."
+            : "Pro subscription restored on this device!"
+        );
       } else {
-        setMessage("Invalid code or no active payment found in the last 31 days.");
+        setMessage("Invalid code, or no active payment found in the last 31 days.");
       }
-    } finally { setBusy(false); }
+    } finally {
+      setBusy(false);
+    }
   };
 
   return (
     <div className="mx-auto max-w-3xl space-y-6">
       <div className="text-center">
         <h1 className="text-3xl font-extrabold text-slate-900">Simple, Honest Pricing</h1>
-        <p className="mt-2 text-sm text-slate-600">Start free every day, or go Pro for unlimited speed and zero ads.</p>
+        <p className="mt-2 text-sm text-slate-600">
+          Start free every day, or go Pro for unlimited speed and zero ads.
+        </p>
       </div>
 
       {message && (
@@ -90,12 +103,19 @@ export default function PricingPage() {
         <div className="space-y-4 rounded-2xl border border-slate-200 bg-white p-6">
           <div className="text-sm font-bold text-slate-500">FREE PLAN</div>
           <div className="text-3xl font-extrabold text-slate-900">
-            {CURRENCIES[currency].symbol}0 <span className="text-sm font-normal text-slate-500">/ forever</span>
+            {CURRENCIES[currency].symbol}0{" "}
+            <span className="text-sm font-normal text-slate-500">/ forever</span>
           </div>
           <ul className="space-y-2.5 text-sm text-slate-700">
-            <li className="flex items-center gap-2"><Check className="h-4 w-4 text-emerald-600" /> 5 tool conversions per day</li>
-            <li className="flex items-center gap-2"><Check className="h-4 w-4 text-emerald-600" /> All 49+ tools included</li>
-            <li className="flex items-center gap-2"><Check className="h-4 w-4 text-emerald-600" /> Installable mobile web app</li>
+            <li className="flex items-center gap-2">
+              <Check className="h-4 w-4 text-emerald-600" /> 5 tool conversions per day
+            </li>
+            <li className="flex items-center gap-2">
+              <Check className="h-4 w-4 text-emerald-600" /> All 49+ tools included
+            </li>
+            <li className="flex items-center gap-2">
+              <Check className="h-4 w-4 text-emerald-600" /> Installable mobile web app
+            </li>
             <li className="flex items-center gap-2 text-slate-400">• Ad-supported</li>
           </ul>
         </div>
@@ -104,16 +124,25 @@ export default function PricingPage() {
           <div className="inline-flex items-center gap-1.5 rounded-full bg-emerald-100 px-3 py-1 text-xs font-extrabold text-emerald-800">
             <Crown className="h-3.5 w-3.5" /> HUSTLER PRO
           </div>
-          <div className="text-3xl font-extrabold text-slate-900">{CURRENCIES[currency].proPriceFormatted}</div>
+          <div className="text-3xl font-extrabold text-slate-900">
+            {CURRENCIES[currency].proPriceFormatted}
+          </div>
           <ul className="space-y-2.5 text-sm text-slate-700">
-            <li className="flex items-center gap-2"><Check className="h-4 w-4 text-emerald-600" /> <strong>Unlimited (∞)</strong> daily conversions</li>
-            <li className="flex items-center gap-2"><Check className="h-4 w-4 text-emerald-600" /> <strong>Zero Ads</strong> everywhere</li>
-            <li className="flex items-center gap-2"><Check className="h-4 w-4 text-emerald-600" /> Save work locally &amp; priority AI</li>
+            <li className="flex items-center gap-2">
+              <Check className="h-4 w-4 text-emerald-600" />{" "}
+              <strong>∞ Unlimited</strong> daily conversions
+            </li>
+            <li className="flex items-center gap-2">
+              <Check className="h-4 w-4 text-emerald-600" /> <strong>Zero Ads</strong> everywhere
+            </li>
+            <li className="flex items-center gap-2">
+              <Check className="h-4 w-4 text-emerald-600" /> Save work locally &amp; priority AI
+            </li>
           </ul>
 
           {isPro ? (
             <div className="flex items-center gap-2 rounded-xl bg-emerald-50 p-3 text-sm font-bold text-emerald-800">
-              <ShieldCheck className="h-5 w-5" /> ∞ Unlimited Pro Active!
+              <ShieldCheck className="h-5 w-5" /> You have ∞ Unlimited Access!
             </div>
           ) : (
             <div className="space-y-2.5 pt-2">
@@ -138,17 +167,23 @@ export default function PricingPage() {
       </div>
 
       <div className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5">
-        <div className="text-xs font-bold text-slate-700">Restore Paid Pro (Email) or Owner Unlock Code:</div>
+        <div className="text-xs font-bold text-slate-700">
+          Restore Pro or Unlock Owner Unlimited:
+        </div>
         <div className="flex flex-col gap-2 sm:flex-row">
           <input
             type="text"
-            value={restoreInput}
-            onChange={(e) => setRestoreInput(e.target.value)}
-            placeholder="Paid email OR Owner secret code"
+            value={restoreEmail}
+            onChange={(e) => setRestoreEmail(e.target.value)}
+            placeholder="Payment email or Owner Secret Code"
             className="flex-1 rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm"
           />
-          <button onClick={restoreOrOwnerUnlock} disabled={busy} className="rounded-xl bg-slate-900 px-5 py-2.5 text-xs font-bold text-white">
-            Unlock
+          <button
+            onClick={restorePro}
+            disabled={busy}
+            className="rounded-xl bg-slate-900 px-5 py-2.5 text-xs font-bold text-white"
+          >
+            Unlock / Restore
           </button>
         </div>
       </div>
