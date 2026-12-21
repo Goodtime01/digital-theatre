@@ -13,8 +13,11 @@ export async function POST(req: Request) {
       method: "POST",
       headers: { Authorization: `Bearer ${secret}`, "Content-Type": "application/json" },
       body: JSON.stringify({
-        email: String(email).trim(), amount: 450000, currency: "NGN",
-        callback_url: callbackUrl, metadata: { plan: "hustler_pro_monthly" },
+        email: String(email).trim(),
+        amount: 450000,
+        currency: "NGN",
+        callback_url: callbackUrl,
+        metadata: { plan: "hustler_pro_monthly" },
       }),
     });
 
@@ -31,15 +34,21 @@ export async function POST(req: Request) {
 export async function GET(req: Request) {
   try {
     const { searchParams } = new URL(req.url);
-    const ownerCode = searchParams.get("ownerCode");
-    if (ownerCode && process.env.OWNER_UNLOCK_CODE && ownerCode.trim() === process.env.OWNER_UNLOCK_CODE.trim()) {
+    const reference = searchParams.get("reference");
+    const email = searchParams.get("email")?.trim() || "";
+
+    // Owner Unlimited Check (matches OWNER_SECRET_CODE or OWNER_EMAIL in Vercel/Render Env)
+    const ownerCode = process.env.OWNER_SECRET_CODE?.trim();
+    const ownerEmail = process.env.OWNER_EMAIL?.trim().toLowerCase();
+    if (
+      (ownerCode && email === ownerCode) ||
+      (ownerEmail && email.toLowerCase() === ownerEmail)
+    ) {
       return NextResponse.json({ active: true, owner: true });
     }
 
     const secret = process.env.PAYSTACK_SECRET_KEY;
     if (!secret) return NextResponse.json({ active: false });
-    const reference = searchParams.get("reference");
-    const email = searchParams.get("email");
 
     if (reference) {
       const res = await fetch(`https://api.paystack.co/transaction/verify/${encodeURIComponent(reference)}`, {
@@ -55,7 +64,7 @@ export async function GET(req: Request) {
         headers: { Authorization: `Bearer ${secret}` },
       });
       const data = await res.json();
-      const target = email.trim().toLowerCase();
+      const target = email.toLowerCase();
       const thirtyOneDaysAgo = Date.now() - 31 * 86400 * 1000;
       const found = Array.isArray(data?.data) && data.data.some(
         (tx: { customer?: { email?: string }; paid_at?: string }) =>
