@@ -24,7 +24,14 @@ export default function Navbar() {
     if (isFirebaseConfigured && auth) {
       unsub = onAuthStateChanged(auth, async (u) => {
         setUser(u);
-        if (u) await restoreCloudToLocal(u.uid);
+        if (u) {
+          const ownerEmail = process.env.NEXT_PUBLIC_OWNER_EMAIL?.trim().toLowerCase();
+          if (ownerEmail && u.email?.toLowerCase() === ownerEmail) {
+            localStorage.setItem("ht_is_pro", "true");
+            window.dispatchEvent(new Event("ht-usage-updated"));
+          }
+          await restoreCloudToLocal(u.uid);
+        }
       });
     }
 
@@ -117,7 +124,7 @@ export default function Navbar() {
             className="inline-flex items-center gap-1 rounded-xl bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white shadow-sm hover:bg-emerald-700"
           >
             {usage.isPro ? (
-              <><Crown className="h-3.5 w-3.5" /> Pro</>
+              <><Crown className="h-3.5 w-3.5" /> ∞ Unlimited</>
             ) : (
               <><Zap className="h-3.5 w-3.5" /> {usage.remaining}/5 • {t.goPro} ({CURRENCIES[currency].proPriceFormatted})</>
             )}
