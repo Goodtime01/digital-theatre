@@ -3,6 +3,6 @@
       "target": {
         "namespace": "android_app",
         "package_name": "app.vercel.digital_theatre.twa",
-        "sha256_cert_fingerprints": ["20:58:D3:42:ED:54:96:EE:43:44:C8:8C:D5:03:73:08:5E:57:1D:5C:72:7D:05:70:7F:D9:73:46:94:FB:37:9E"]
+        "sha256_cert_fingerprints": ["AF:62:C1:AE:52:61:0E:92:CF:AB:54:D4:E0:C5:44:93:63:24:43:86:34:B1:32:8A:3B:09:6E:F2:68:2F:3D:BB"]
       }
     }]
