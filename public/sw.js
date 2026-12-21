@@ -1,9 +1,11 @@
-const CACHE_NAME = "hustler-tools-v2";
-const OFFLINE_ASSETS = ["/", "/manifest.json", "/icon-192.svg"];
+const CACHE_NAME = "hustler-tools-v3";
+const OFFLINE_ASSETS = ["/", "/manifest.json", "/api/pwa-icon/192.png"];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(OFFLINE_ASSETS))
+    caches.open(CACHE_NAME).then((cache) =>
+      Promise.allSettled(OFFLINE_ASSETS.map((url) => cache.add(url)))
+    )
   );
   self.skipWaiting();
 });
