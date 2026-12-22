@@ -1,7 +1,7 @@
 "use client";
-import { useRef, useState } from "react";
+import { useState } from "react";
 import imageCompression from "browser-image-compression";
-import { consumeUsage } from "@/lib/appState";
+import { canvasToBlob, decodeImage, releaseCanvas, triggerBlobDownload } from "@/lib/browserUtils";
 import { Upload, Download, Loader2 } from "lucide-react";
 
 export default function ImageTools({ slug }: { slug: string }) {
@@ -14,36 +14,33 @@ export default function ImageTools({ slug }: { slug: string }) {
   }
 }
 
-function downloadBlob(blob: Blob, filename: string) {
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(blob);
-  a.download = filename;
-  a.click();
-}
-
 function BackgroundRemoverTool() {
   const [file, setFile] = useState<File | null>(null);
   const [tolerance, setTolerance] = useState(42);
-  const [doneUrl, setDoneUrl] = useState("");
+  const [doneBlob, setDoneBlob] = useState<Blob | null>(null);
+  const [preview, setPreview] = useState("");
   const [busy, setBusy] = useState(false);
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const [error, setError] = useState("");
 
   const removeBg = async () => {
-    if (!file) return;
-    const { allowed } = consumeUsage();
-    if (!allowed) return;
-    setBusy(true);
+    if (!file || busy) return;
+    setBusy(true); setError("");
+    let revoke = () => {};
+    let canvas: HTMLCanvasElement | null = null;
     try {
-      const img = new Image();
-      img.src = URL.createObjectURL(file);
-      await new Promise<void>((res, rej) => { img.onload = () => res(); img.onerror = () => rej(new Error("fail")); });
-      const canvas = canvasRef.current || document.createElement("canvas");
-      canvas.width = img.width; canvas.height = img.height;
-      const ctx = canvas.getContext("2d")!;
-      ctx.drawImage(img, 0, 0);
-      const imgData = ctx.getImageData(0, 0, img.width, img.height);
+      const decoded = await decodeImage(file);
+      revoke = decoded.revoke;
+      const scale = Math.min(1, 1400 / Math.max(decoded.width, decoded.height));
+      const w = Math.max(1, Math.round(decoded.width * scale));
+      const h = Math.max(1, Math.round(decoded.height * scale));
+      canvas = document.createElement("canvas");
+      canvas.width = w; canvas.height = h;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) throw new Error("Canvas unavailable.");
+      ctx.drawImage(decoded.img, 0, 0, w, h);
+      const imgData = ctx.getImageData(0, 0, w, h);
       const d = imgData.data;
-      const corners = [0, (img.width - 1) * 4, (img.height - 1) * img.width * 4, (img.width * img.height - 1) * 4];
+      const corners = [0, (w - 1) * 4, (h - 1) * w * 4, (w * h - 1) * 4];
       let br = 0, bg = 0, bb = 0;
       corners.forEach((idx) => { br += d[idx]; bg += d[idx + 1]; bb += d[idx + 2]; });
       br /= 4; bg /= 4; bb /= 4;
@@ -54,31 +51,40 @@ function BackgroundRemoverTool() {
         else if (dist < maxDist + 20) d[i + 3] = Math.round(((dist - maxDist) / 20) * 255);
       }
       ctx.putImageData(imgData, 0, 0);
-      setDoneUrl(canvas.toDataURL("image/png"));
-    } finally { setBusy(false); }
+      const blob = await canvasToBlob(canvas, "image/png");
+      if (preview) URL.revokeObjectURL(preview);
+      setDoneBlob(blob);
+      setPreview(URL.createObjectURL(blob));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Failed to remove background.");
+    } finally {
+      revoke();
+      releaseCanvas(canvas);
+      setBusy(false);
+    }
   };
 
   return (
     <div className="space-y-4">
       <label className="flex cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed border-emerald-300 bg-emerald-50/50 p-6 text-center">
         <Upload className="h-8 w-8 text-emerald-600" />
-        <span className="mt-2 text-sm font-bold text-slate-800">{file ? file.name : "Upload Photo (Works best on plain backgrounds)"}</span>
+        <span className="mt-2 text-sm font-bold text-slate-800">{file ? file.name : "Upload Photo (Plain background works best)"}</span>
         <input type="file" accept="image/*" className="hidden" onChange={(e) => setFile(e.target.files?.[0] || null)} />
       </label>
       <div>
         <label className="text-xs font-bold text-slate-700">Removal Strength: {tolerance}</label>
         <input type="range" min={15} max={90} value={tolerance} onChange={(e) => setTolerance(Number(e.target.value))} className="mt-1 w-full accent-emerald-600" />
       </div>
-      <button onClick={removeBg} disabled={!file || busy} className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-6 py-3 text-sm font-bold text-white disabled:opacity-50">
+      <button type="button" onClick={removeBg} disabled={!file || busy} className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-6 py-3 text-sm font-bold text-white disabled:opacity-50">
         {busy && <Loader2 className="h-4 w-4 animate-spin" />} Remove Background
       </button>
-      <canvas ref={canvasRef} className="hidden" />
-      {doneUrl && (
+      {error && <p className="text-sm font-medium text-red-600">{error}</p>}
+      {doneBlob && preview && (
         <div className="space-y-3 rounded-2xl border border-emerald-200 bg-slate-100 p-4">
-          <img src={doneUrl} alt="Transparent cutout" className="max-h-72 rounded-xl border bg-white object-contain" />
-          <a href={doneUrl} download="no-background.png" className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-5 py-2.5 text-xs font-bold text-white">
+          <img src={preview} alt="Transparent cutout" className="max-h-72 rounded-xl border bg-white object-contain" />
+          <button type="button" onClick={() => triggerBlobDownload(doneBlob, "no-background.png")} className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-5 py-2.5 text-xs font-bold text-white">
             <Download className="h-4 w-4" /> Download Transparent PNG
-          </a>
+          </button>
         </div>
       )}
     </div>
@@ -90,15 +96,20 @@ function ImageCompressorTool() {
   const [maxMb, setMaxMb] = useState("0.3");
   const [busy, setBusy] = useState(false);
   const [outFile, setOutFile] = useState<File | null>(null);
+  const [error, setError] = useState("");
 
   const compress = async () => {
-    if (!file) return;
-    const { allowed } = consumeUsage();
-    if (!allowed) return;
-    setBusy(true);
+    if (!file || busy) return;
+    setBusy(true); setError("");
     try {
-      const compressed = await imageCompression(file, { maxSizeMB: Number(maxMb) || 0.3, maxWidthOrHeight: 1920, useWebWorker: true });
+      const compressed = await imageCompression(file, {
+        maxSizeMB: Number(maxMb) || 0.3,
+        maxWidthOrHeight: 1920,
+        useWebWorker: false,
+      });
       setOutFile(compressed);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Compression failed.");
     } finally { setBusy(false); }
   };
 
@@ -114,13 +125,14 @@ function ImageCompressorTool() {
         <option value="0.3">~300 KB (Balanced Quality)</option>
         <option value="0.8">~800 KB (High Quality)</option>
       </select>
-      <button onClick={compress} disabled={!file || busy} className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-6 py-3 text-sm font-bold text-white disabled:opacity-50">
+      <button type="button" onClick={compress} disabled={!file || busy} className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-6 py-3 text-sm font-bold text-white disabled:opacity-50">
         {busy && <Loader2 className="h-4 w-4 animate-spin" />} Compress Image
       </button>
+      {error && <p className="text-sm font-medium text-red-600">{error}</p>}
       {outFile && (
         <div className="space-y-3 rounded-xl border border-emerald-200 bg-emerald-50 p-4">
           <p className="text-sm font-bold text-emerald-900">Reduced from {(file!.size / 1024).toFixed(1)} KB → {(outFile.size / 1024).toFixed(1)} KB!</p>
-          <button onClick={() => downloadBlob(outFile, `compressed-${file!.name}`)} className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-5 py-2.5 text-xs font-bold text-white">
+          <button type="button" onClick={() => triggerBlobDownload(outFile, `compressed-${file!.name}`)} className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-5 py-2.5 text-xs font-bold text-white">
             <Download className="h-4 w-4" /> Download Compressed Image
           </button>
         </div>
@@ -129,24 +141,37 @@ function ImageCompressorTool() {
   );
 }
 
-
 function ImageResizerTool() {
   const [file, setFile] = useState<File | null>(null);
   const [width, setWidth] = useState(1080);
   const [height, setHeight] = useState(1080);
+  const [busy, setBusy] = useState(false);
   const [doneBlob, setDoneBlob] = useState<Blob | null>(null);
+  const [error, setError] = useState("");
 
   const resize = async () => {
-    if (!file) return;
-    const { allowed } = consumeUsage();
-    if (!allowed) return;
-    const img = new Image();
-    img.src = URL.createObjectURL(file);
-    await new Promise<void>((res) => (img.onload = () => res()));
-    const canvas = document.createElement("canvas");
-    canvas.width = width; canvas.height = height;
-    canvas.getContext("2d")!.drawImage(img, 0, 0, width, height);
-    canvas.toBlob((blob) => blob && setDoneBlob(blob), "image/png");
+    if (!file || busy) return;
+    setBusy(true); setError("");
+    let revoke = () => {};
+    let canvas: HTMLCanvasElement | null = null;
+    try {
+      const decoded = await decodeImage(file);
+      revoke = decoded.revoke;
+      const w = Math.max(16, Math.min(4096, width));
+      const h = Math.max(16, Math.min(4096, height));
+      canvas = document.createElement("canvas");
+      canvas.width = w; canvas.height = h;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) throw new Error("Canvas unavailable.");
+      ctx.drawImage(decoded.img, 0, 0, w, h);
+      setDoneBlob(await canvasToBlob(canvas, "image/png"));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Resize failed.");
+    } finally {
+      revoke();
+      releaseCanvas(canvas);
+      setBusy(false);
+    }
   };
 
   return (
@@ -172,9 +197,12 @@ function ImageResizerTool() {
         <div><label className="text-xs font-bold text-slate-700">Width (px)</label><input type="number" value={width} onChange={(e) => setWidth(Number(e.target.value))} className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm" /></div>
         <div><label className="text-xs font-bold text-slate-700">Height (px)</label><input type="number" value={height} onChange={(e) => setHeight(Number(e.target.value))} className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm" /></div>
       </div>
-      <button onClick={resize} disabled={!file} className="rounded-xl bg-emerald-600 px-6 py-3 text-sm font-bold text-white disabled:opacity-50">Resize Image</button>
+      <button type="button" onClick={resize} disabled={!file || busy} className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-6 py-3 text-sm font-bold text-white disabled:opacity-50">
+        {busy && <Loader2 className="h-4 w-4 animate-spin" />} Resize Image
+      </button>
+      {error && <p className="text-sm font-medium text-red-600">{error}</p>}
       {doneBlob && (
-        <button onClick={() => downloadBlob(doneBlob, `resized-${width}x${height}.png`)} className="ml-3 inline-flex items-center gap-2 rounded-xl bg-slate-900 px-5 py-3 text-sm font-bold text-white">
+        <button type="button" onClick={() => triggerBlobDownload(doneBlob, `resized-${width}x${height}.png`)} className="ml-3 inline-flex items-center gap-2 rounded-xl bg-slate-900 px-5 py-3 text-sm font-bold text-white">
           <Download className="h-4 w-4" /> Download ({width}×{height})
         </button>
       )}
@@ -185,21 +213,35 @@ function ImageResizerTool() {
 function ImageConverterTool() {
   const [file, setFile] = useState<File | null>(null);
   const [format, setFormat] = useState<"image/png" | "image/jpeg" | "image/webp">("image/png");
+  const [busy, setBusy] = useState(false);
   const [doneBlob, setDoneBlob] = useState<Blob | null>(null);
+  const [error, setError] = useState("");
 
   const convert = async () => {
-    if (!file) return;
-    const { allowed } = consumeUsage();
-    if (!allowed) return;
-    const img = new Image();
-    img.src = URL.createObjectURL(file);
-    await new Promise<void>((res) => (img.onload = () => res()));
-    const canvas = document.createElement("canvas");
-    canvas.width = img.width; canvas.height = img.height;
-    const ctx = canvas.getContext("2d")!;
-    if (format === "image/jpeg") { ctx.fillStyle = "#ffffff"; ctx.fillRect(0, 0, canvas.width, canvas.height); }
-    ctx.drawImage(img, 0, 0);
-    canvas.toBlob((blob) => blob && setDoneBlob(blob), format, 0.92);
+    if (!file || busy) return;
+    setBusy(true); setError("");
+    let revoke = () => {};
+    let canvas: HTMLCanvasElement | null = null;
+    try {
+      const decoded = await decodeImage(file);
+      revoke = decoded.revoke;
+      const scale = Math.min(1, 2400 / Math.max(decoded.width, decoded.height));
+      const w = Math.max(1, Math.round(decoded.width * scale));
+      const h = Math.max(1, Math.round(decoded.height * scale));
+      canvas = document.createElement("canvas");
+      canvas.width = w; canvas.height = h;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) throw new Error("Canvas unavailable.");
+      if (format === "image/jpeg") { ctx.fillStyle = "#ffffff"; ctx.fillRect(0, 0, w, h); }
+      ctx.drawImage(decoded.img, 0, 0, w, h);
+      setDoneBlob(await canvasToBlob(canvas, format, 0.92));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Conversion failed.");
+    } finally {
+      revoke();
+      releaseCanvas(canvas);
+      setBusy(false);
+    }
   };
 
   const ext = format.split("/")[1];
@@ -215,9 +257,12 @@ function ImageConverterTool() {
         <option value="image/jpeg">Convert to JPG</option>
         <option value="image/webp">Convert to WEBP</option>
       </select>
-      <button onClick={convert} disabled={!file} className="rounded-xl bg-emerald-600 px-6 py-3 text-sm font-bold text-white disabled:opacity-50">Convert Now</button>
+      <button type="button" onClick={convert} disabled={!file || busy} className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-6 py-3 text-sm font-bold text-white disabled:opacity-50">
+        {busy && <Loader2 className="h-4 w-4 animate-spin" />} Convert Now
+      </button>
+      {error && <p className="text-sm font-medium text-red-600">{error}</p>}
       {doneBlob && (
-        <button onClick={() => downloadBlob(doneBlob, `converted.${ext === "jpeg" ? "jpg" : ext}`)} className="ml-3 inline-flex items-center gap-2 rounded-xl bg-slate-900 px-5 py-3 text-sm font-bold text-white">
+        <button type="button" onClick={() => triggerBlobDownload(doneBlob, `converted.${ext === "jpeg" ? "jpg" : ext}`)} className="ml-3 inline-flex items-center gap-2 rounded-xl bg-slate-900 px-5 py-3 text-sm font-bold text-white">
           <Download className="h-4 w-4" /> Download .{ext === "jpeg" ? "jpg" : ext}
         </button>
       )}
