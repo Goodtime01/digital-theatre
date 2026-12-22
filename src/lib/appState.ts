@@ -16,7 +16,7 @@ export const CURRENCIES: Record<CurrencyCode, CurrencyConfig> = {
 };
 
 export function detectDefaultCurrency(): CurrencyCode {
-  if (typeof window === "undefined") return "USD";
+  if (typeof window === "undefined") return "NGN";
   const saved = localStorage.getItem("ht_currency") as CurrencyCode | null;
   if (saved && CURRENCIES[saved]) return saved;
 
@@ -28,44 +28,12 @@ export function detectDefaultCurrency(): CurrencyCode {
   return "USD";
 }
 
-const DAILY_FREE_LIMIT = 5;
-
 export function getUsageState(): { used: number; limit: number; isPro: boolean; remaining: number } {
-  if (typeof window === "undefined") {
-    return { used: 0, limit: DAILY_FREE_LIMIT, isPro: false, remaining: DAILY_FREE_LIMIT };
-  }
-  const isPro = localStorage.getItem("ht_is_pro") === "true";
-  const today = new Date().toISOString().slice(0, 10);
-  const raw = localStorage.getItem("ht_daily_usage");
-  let used = 0;
-
-  if (raw) {
-    try {
-      const parsed = JSON.parse(raw);
-      if (parsed.date === today) used = Number(parsed.count) || 0;
-    } catch {
-      used = 0;
-    }
-  }
-
-  return {
-    used,
-    limit: DAILY_FREE_LIMIT,
-    isPro,
-    remaining: isPro ? 9999 : Math.max(0, DAILY_FREE_LIMIT - used),
-  };
+  return { used: 0, limit: 999999, isPro: true, remaining: 999999 };
 }
 
 export function consumeUsage(): { allowed: boolean; remaining: number } {
-  const state = getUsageState();
-  if (state.isPro) return { allowed: true, remaining: 9999 };
-  if (state.used >= state.limit) return { allowed: false, remaining: 0 };
-
-  const today = new Date().toISOString().slice(0, 10);
-  const nextCount = state.used + 1;
-  localStorage.setItem("ht_daily_usage", JSON.stringify({ date: today, count: nextCount }));
-  window.dispatchEvent(new Event("ht-usage-updated"));
-  return { allowed: true, remaining: Math.max(0, state.limit - nextCount) };
+  return { allowed: true, remaining: 999999 };
 }
 
 export function saveOfflineWork(key: string, data: unknown) {
