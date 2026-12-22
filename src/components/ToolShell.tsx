@@ -28,10 +28,11 @@ export default function ToolShell({ title, description, children }: ToolShellPro
   useEffect(() => {
     if (!adsClient || !adsSlot) return;
     try {
-      // @ts-expect-error adsbygoogle global
-      (window.adsbygoogle = window.adsbygoogle || []).push({});
+      const w = window as unknown as { adsbygoogle?: unknown[] };
+      w.adsbygoogle = w.adsbygoogle || [];
+      w.adsbygoogle.push({});
     } catch {
-      // Ignore until AdSense loads
+      // Ignore until AdSense script initializes
     }
   }, [adsClient, adsSlot]);
 
