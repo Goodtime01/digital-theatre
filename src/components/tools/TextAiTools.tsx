@@ -1,6 +1,6 @@
 "use client";
 import { useMemo, useState } from "react";
-import { consumeUsage } from "@/lib/appState";
+import { fetchWithTimeout, triggerBlobDownload } from "@/lib/browserUtils";
 import { Copy, Check, Download, Sparkles, Loader2 } from "lucide-react";
 
 export default function TextAiTools({ slug }: { slug: string }) {
@@ -92,8 +92,6 @@ function offlineTextProcess(slug: string, text: string, tone: string): string {
   return out;
 }
 
-
-
 function SmartTextProcessorTool({ slug }: { slug: string }) {
   const [input, setInput] = useState("");
   const [tone, setTone] = useState("Professional");
@@ -102,42 +100,31 @@ function SmartTextProcessorTool({ slug }: { slug: string }) {
   const [copied, setCopied] = useState(false);
 
   const taskMap: Record<string, string> = {
-    "ai-paraphraser": "paraphrase",
-    "grammar-fixer": "grammar",
-    "text-rewriter": "rewrite",
-    "ai-summarizer": "summarize",
+    "ai-paraphraser": "paraphrase", "grammar-fixer": "grammar", "text-rewriter": "rewrite", "ai-summarizer": "summarize",
   };
   const labels: Record<string, string> = {
-    "ai-paraphraser": "Paraphrase Text",
-    "grammar-fixer": "Fix Grammar",
-    "text-rewriter": "Rewrite Text",
-    "ai-summarizer": "Summarize Notes",
+    "ai-paraphraser": "Paraphrase Text", "grammar-fixer": "Fix Grammar", "text-rewriter": "Rewrite Text", "ai-summarizer": "Summarize Notes",
   };
 
   const process = async () => {
-    if (!input.trim()) return;
-    const { allowed } = consumeUsage();
-    if (!allowed) return;
+    if (!input.trim() || busy) return;
     setBusy(true);
     try {
       if (navigator.onLine) {
-        const res = await fetch("/api/ai/process", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ task: taskMap[slug], text: input, option: tone }),
-        });
-        const data = await res.json();
-        if (data?.result) { setOutput(data.result); return; }
+        try {
+          const res = await fetchWithTimeout(
+            "/api/ai/process",
+            { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ task: taskMap[slug], text: input, option: tone }) },
+            9000
+          );
+          const data = await res.json();
+          if (data?.result) { setOutput(data.result); return; }
+        } catch {
+          // Gracefully fall back to local processor on slow/stalled network
+        }
       }
       setOutput(offlineTextProcess(slug, input, tone));
     } finally { setBusy(false); }
-  };
-
-  const downloadTxt = () => {
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(new Blob([output], { type: "text/plain" }));
-    a.download = `${slug}-result.txt`;
-    a.click();
   };
 
   return (
@@ -151,7 +138,7 @@ function SmartTextProcessorTool({ slug }: { slug: string }) {
           <option value="Short & Punchy">Short &amp; Punchy</option>
         </select>
       )}
-      <button onClick={process} disabled={!input.trim() || busy} className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-6 py-3 text-sm font-bold text-white disabled:opacity-50">
+      <button type="button" onClick={process} disabled={!input.trim() || busy} className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-6 py-3 text-sm font-bold text-white disabled:opacity-50">
         {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
         {labels[slug] || "Process"}
       </button>
@@ -159,10 +146,10 @@ function SmartTextProcessorTool({ slug }: { slug: string }) {
         <div className="space-y-3">
           <textarea rows={6} value={output} onChange={(e) => setOutput(e.target.value)} className="w-full rounded-xl border border-emerald-200 bg-emerald-50/40 p-3.5 text-sm" />
           <div className="flex flex-wrap gap-2">
-            <button onClick={() => { navigator.clipboard.writeText(output); setCopied(true); setTimeout(() => setCopied(false), 2000); }} className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2.5 text-xs font-bold text-white">
+            <button type="button" onClick={() => { navigator.clipboard.writeText(output); setCopied(true); setTimeout(() => setCopied(false), 2000); }} className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2.5 text-xs font-bold text-white">
               {copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />} {copied ? "Copied!" : "Copy"}
             </button>
-            <button onClick={downloadTxt} className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-xs font-bold text-slate-800">
+            <button type="button" onClick={() => triggerBlobDownload(new Blob([output], { type: "text/plain" }), `${slug}-result.txt`)} className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-xs font-bold text-slate-800">
               <Download className="h-4 w-4" /> Download .txt
             </button>
           </div>
