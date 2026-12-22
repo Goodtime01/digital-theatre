@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
-import { consumeUsage, loadOfflineWork, saveOfflineWork } from "@/lib/appState";
+import { loadOfflineWork, saveOfflineWork } from "@/lib/appState";
+import { fetchWithTimeout } from "@/lib/browserUtils";
 import { ArrowLeftRight, Plus, Trash2, CheckCircle2, RefreshCw } from "lucide-react";
 
 export default function MoneyTools({ slug }: { slug: string }) {
@@ -67,9 +68,6 @@ function LoanCalculatorTool() {
   );
 }
 
-
-
-
 interface MemberRow { id: string; name: string; paidThisRound: boolean; collected: boolean; }
 
 function SavingsTrackerTool() {
@@ -113,16 +111,16 @@ function SavingsTrackerTool() {
       </div>
       <div className="flex gap-2">
         <input value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="Add member name..." className="flex-1 rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm" />
-        <button onClick={addMember} className="inline-flex items-center gap-1 rounded-xl bg-emerald-600 px-4 py-2.5 text-xs font-bold text-white"><Plus className="h-4 w-4" /> Add</button>
+        <button type="button" onClick={addMember} className="inline-flex items-center gap-1 rounded-xl bg-emerald-600 px-4 py-2.5 text-xs font-bold text-white"><Plus className="h-4 w-4" /> Add</button>
       </div>
       <div className="space-y-2">
         {members.map((m, idx) => (
           <div key={m.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white p-3">
             <span className="text-sm font-bold text-slate-800">{idx + 1}. {m.name}</span>
             <div className="flex items-center gap-2">
-              <button onClick={() => toggle(m.id, "paidThisRound")} className={`rounded-lg px-2.5 py-1.5 text-xs font-bold ${m.paidThisRound ? "bg-emerald-600 text-white" : "bg-slate-100 text-slate-600"}`}>{m.paidThisRound ? "✓ Paid" : "Mark Paid"}</button>
-              <button onClick={() => toggle(m.id, "collected")} className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-bold ${m.collected ? "bg-amber-500 text-white" : "bg-slate-100 text-slate-600"}`}><CheckCircle2 className="h-3.5 w-3.5" /> {m.collected ? "Collected" : "Not Collected"}</button>
-              <button onClick={() => { const next = members.filter((x) => x.id !== m.id); setMembers(next); persist(groupName, contribution, next); }} className="rounded p-1 text-red-500"><Trash2 className="h-4 w-4" /></button>
+              <button type="button" onClick={() => toggle(m.id, "paidThisRound")} className={`rounded-lg px-2.5 py-1.5 text-xs font-bold ${m.paidThisRound ? "bg-emerald-600 text-white" : "bg-slate-100 text-slate-600"}`}>{m.paidThisRound ? "✓ Paid" : "Mark Paid"}</button>
+              <button type="button" onClick={() => toggle(m.id, "collected")} className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-bold ${m.collected ? "bg-amber-500 text-white" : "bg-slate-100 text-slate-600"}`}><CheckCircle2 className="h-3.5 w-3.5" /> {m.collected ? "Collected" : "Not Collected"}</button>
+              <button type="button" onClick={() => { const next = members.filter((x) => x.id !== m.id); setMembers(next); persist(groupName, contribution, next); }} className="rounded p-1 text-red-500"><Trash2 className="h-4 w-4" /></button>
             </div>
           </div>
         ))}
@@ -132,7 +130,7 @@ function SavingsTrackerTool() {
 }
 
 const FALLBACK_RATES: Record<string, number> = {
-  USD: 1, NGN: 1550, GBP: 0.79, EUR: 0.92, GHS: 15.2, KES: 129, ZAR: 18.1, CAD: 1.4, INR: 85, AED: 3.67,
+  USD: 1, NGN: 1500, GBP: 0.79, EUR: 0.92, GHS: 15.2, KES: 129, ZAR: 18.1, CAD: 1.4, INR: 85, AED: 3.67,
 };
 
 function CurrencyConverterTool() {
@@ -141,21 +139,26 @@ function CurrencyConverterTool() {
   const [to, setTo] = useState("NGN");
   const [rates, setRates] = useState<Record<string, number>>(FALLBACK_RATES);
   const [sourceNote, setSourceNote] = useState("Loading live rates...");
+  const [loading, setLoading] = useState(false);
 
   const fetchRates = async () => {
+    if (loading) return;
+    setLoading(true);
     try {
-      const res = await fetch("https://open.er-api.com/v6/latest/USD");
+      const res = await fetchWithTimeout("https://open.er-api.com/v6/latest/USD", {}, 7000);
       const data = await res.json();
       if (data?.rates) {
         setRates(data.rates);
-        localStorage.setItem("ht_fx_rates", JSON.stringify({ rates: data.rates, time: new Date().toLocaleString() }));
+        try { localStorage.setItem("ht_fx_rates", JSON.stringify({ rates: data.rates, time: new Date().toLocaleString() })); } catch { /* ignore */ }
         setSourceNote(`Live rates updated: ${new Date().toLocaleTimeString()}`);
       }
     } catch {
-      const cached = localStorage.getItem("ht_fx_rates");
-      if (cached) { const p = JSON.parse(cached); setRates(p.rates); setSourceNote(`Cached rates (${p.time})`); }
-      else setSourceNote("Using fallback rates");
-    }
+      try {
+        const cached = localStorage.getItem("ht_fx_rates");
+        if (cached) { const p = JSON.parse(cached); setRates(p.rates); setSourceNote(`Cached rates (${p.time})`); }
+        else setSourceNote("Using fallback rates");
+      } catch { setSourceNote("Using fallback rates"); }
+    } finally { setLoading(false); }
   };
 
   useEffect(() => { fetchRates(); }, []);
@@ -176,8 +179,8 @@ function CurrencyConverterTool() {
           <div className="mt-1 text-xs text-slate-500">{sourceNote}</div>
         </div>
         <div className="flex gap-2">
-          <button onClick={() => { consumeUsage(); setFrom(to); setTo(from); }} className="inline-flex items-center gap-1 rounded-xl border border-emerald-300 bg-white px-3.5 py-2 text-xs font-bold text-emerald-700"><ArrowLeftRight className="h-4 w-4" /> Swap</button>
-          <button onClick={fetchRates} className="inline-flex items-center gap-1 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-bold text-white"><RefreshCw className="h-3.5 w-3.5" /> Refresh</button>
+          <button type="button" onClick={() => { setFrom(to); setTo(from); }} className="inline-flex items-center gap-1 rounded-xl border border-emerald-300 bg-white px-3.5 py-2 text-xs font-bold text-emerald-700"><ArrowLeftRight className="h-4 w-4" /> Swap</button>
+          <button type="button" onClick={fetchRates} disabled={loading} className="inline-flex items-center gap-1 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-bold text-white disabled:opacity-50"><RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} /> Refresh</button>
         </div>
       </div>
     </div>
