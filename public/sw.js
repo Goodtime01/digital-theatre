@@ -1,12 +1,6 @@
-const CACHE_NAME = "hustler-tools-v3";
-const OFFLINE_ASSETS = ["/", "/manifest.json", "/api/pwa-icon/192.png"];
+const CACHE_NAME = "hustler-tools-v4";
 
-self.addEventListener("install", (event) => {
-  event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) =>
-      Promise.allSettled(OFFLINE_ASSETS.map((url) => cache.add(url)))
-    )
-  );
+self.addEventListener("install", () => {
   self.skipWaiting();
 });
 
@@ -21,8 +15,7 @@ self.addEventListener("activate", (event) => {
 
 self.addEventListener("fetch", (event) => {
   if (event.request.method !== "GET") return;
-  const url = new URL(event.request.url);
-  if (url.origin !== self.location.origin || url.pathname.startsWith("/api/")) return;
+  if (event.request.mode !== "navigate") return;
 
   event.respondWith(
     fetch(event.request)
@@ -33,12 +26,6 @@ self.addEventListener("fetch", (event) => {
         }
         return res;
       })
-      .catch(() =>
-        caches.match(event.request).then((cached) => {
-          if (cached) return cached;
-          if (event.request.mode === "navigate") return caches.match("/");
-          return new Response("", { status: 504, statusText: "Offline" });
-        })
-      )
+      .catch(() => caches.match(event.request).then((c) => c || caches.match("/")))
   );
 });
