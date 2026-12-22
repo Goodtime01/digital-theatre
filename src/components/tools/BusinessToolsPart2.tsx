@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
-import { consumeUsage, loadOfflineWork, saveOfflineWork } from "@/lib/appState";
+import { loadOfflineWork, saveOfflineWork } from "@/lib/appState";
+import { fetchWithTimeout } from "@/lib/browserUtils";
 import { Download, Copy, Check, Plus, Trash2, Sparkles, Loader2 } from "lucide-react";
 
 export function CvMakerTool() {
@@ -11,31 +12,33 @@ export function CvMakerTool() {
   const [experience, setExperience] = useState("");
   const [education, setEducation] = useState("");
   const [skills, setSkills] = useState("");
+  const [busy, setBusy] = useState(false);
 
   const downloadCv = async () => {
-    if (!name.trim()) return;
-    const { allowed } = consumeUsage();
-    if (!allowed) return;
-    const { jsPDF } = await import("jspdf");
-    const doc = new jsPDF({ unit: "pt", format: "a4" });
-    doc.setFillColor(5, 150, 105); doc.rect(0, 0, 595, 85, "F");
-    doc.setTextColor(255, 255, 255); doc.setFontSize(22); doc.text(name, 40, 42);
-    doc.setFontSize(11); doc.text(`${role}  |  ${contact}`, 40, 65);
-    doc.setTextColor(15, 23, 42);
-    let y = 120;
-    const addSection = (title: string, body: string) => {
-      if (!body.trim()) return;
-      if (y > 740) { doc.addPage(); y = 45; }
-      doc.setFontSize(13); doc.setTextColor(5, 150, 105); doc.text(title, 40, y); y += 18;
-      doc.setFontSize(10.5); doc.setTextColor(15, 23, 42);
-      doc.splitTextToSize(body, 515).forEach((l: string) => { if (y > 785) { doc.addPage(); y = 45; } doc.text(l, 40, y); y += 15; });
-      y += 14;
-    };
-    addSection("PROFESSIONAL SUMMARY", summary);
-    addSection("WORK EXPERIENCE", experience);
-    addSection("EDUCATION", education);
-    addSection("KEY SKILLS", skills);
-    doc.save(`${name.toLowerCase().replace(/\s+/g, "-")}-cv.pdf`);
+    if (!name.trim() || busy) return;
+    setBusy(true);
+    try {
+      const { jsPDF } = await import("jspdf");
+      const doc = new jsPDF({ unit: "pt", format: "a4" });
+      doc.setFillColor(5, 150, 105); doc.rect(0, 0, 595, 85, "F");
+      doc.setTextColor(255, 255, 255); doc.setFontSize(22); doc.text(name, 40, 42);
+      doc.setFontSize(11); doc.text(`${role}  |  ${contact}`, 40, 65);
+      doc.setTextColor(15, 23, 42);
+      let y = 120;
+      const addSection = (title: string, body: string) => {
+        if (!body.trim()) return;
+        if (y > 740) { doc.addPage(); y = 45; }
+        doc.setFontSize(13); doc.setTextColor(5, 150, 105); doc.text(title, 40, y); y += 18;
+        doc.setFontSize(10.5); doc.setTextColor(15, 23, 42);
+        doc.splitTextToSize(body, 515).forEach((l: string) => { if (y > 785) { doc.addPage(); y = 45; } doc.text(l, 40, y); y += 15; });
+        y += 14;
+      };
+      addSection("PROFESSIONAL SUMMARY", summary);
+      addSection("WORK EXPERIENCE", experience);
+      addSection("EDUCATION", education);
+      addSection("KEY SKILLS", skills);
+      doc.save(`${name.toLowerCase().replace(/\s+/g, "-")}-cv.pdf`);
+    } finally { setBusy(false); }
   };
 
   return (
@@ -49,7 +52,9 @@ export function CvMakerTool() {
       <textarea rows={4} value={experience} onChange={(e) => setExperience(e.target.value)} placeholder="Work Experience..." className="w-full rounded-xl border border-slate-300 p-3 text-sm" />
       <textarea rows={2} value={education} onChange={(e) => setEducation(e.target.value)} placeholder="Education..." className="w-full rounded-xl border border-slate-300 p-3 text-sm" />
       <input value={skills} onChange={(e) => setSkills(e.target.value)} placeholder="Skills (e.g. Sales, Excel, Canva)" className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm" />
-      <button onClick={downloadCv} disabled={!name.trim()} className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-6 py-3 text-sm font-bold text-white disabled:opacity-50"><Download className="h-4 w-4" /> Download CV as PDF</button>
+      <button type="button" onClick={downloadCv} disabled={!name.trim() || busy} className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-6 py-3 text-sm font-bold text-white disabled:opacity-50">
+        {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />} Download CV as PDF
+      </button>
     </div>
   );
 }
@@ -64,16 +69,16 @@ export function CoverLetterTool() {
   const [copied, setCopied] = useState(false);
 
   const generate = async () => {
-    if (!role.trim()) return;
-    const { allowed } = consumeUsage();
-    if (!allowed) return;
+    if (!role.trim() || busy) return;
     setBusy(true);
     const details = `Applicant: ${name || "Applicant"}, Role: ${role}, Company: ${company || "Hiring Team"}, Skills: ${skills || "communication and reliability"}`;
     try {
       if (navigator.onLine) {
-        const res = await fetch("/api/ai/process", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ task: "cover_letter", text: details }) });
-        const data = await res.json();
-        if (data?.result) { setLetter(data.result); return; }
+        try {
+          const res = await fetchWithTimeout("/api/ai/process", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ task: "cover_letter", text: details }) }, 9000);
+          const data = await res.json();
+          if (data?.result) { setLetter(data.result); return; }
+        } catch { /* fall back gracefully */ }
       }
       setLetter(`Dear Hiring Manager at ${company || "your organization"},\n\nI am writing to express my interest in the ${role} position. With strengths in ${skills || "customer focus and fast execution"}, I can add immediate value to your team.\n\nSincerely,\n${name || "Your Name"}`);
     } finally { setBusy(false); }
@@ -87,13 +92,13 @@ export function CoverLetterTool() {
         <input value={company} onChange={(e) => setCompany(e.target.value)} placeholder="Company Name" className="rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm" />
         <input value={skills} onChange={(e) => setSkills(e.target.value)} placeholder="Your Top 3 Skills" className="rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm" />
       </div>
-      <button onClick={generate} disabled={!role.trim() || busy} className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-6 py-3 text-sm font-bold text-white disabled:opacity-50">
+      <button type="button" onClick={generate} disabled={!role.trim() || busy} className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-6 py-3 text-sm font-bold text-white disabled:opacity-50">
         {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />} Generate Cover Letter
       </button>
       {letter && (
         <div className="space-y-2">
           <textarea rows={7} value={letter} onChange={(e) => setLetter(e.target.value)} className="w-full rounded-xl border border-emerald-200 bg-emerald-50/40 p-3.5 text-sm" />
-          <button onClick={() => { navigator.clipboard.writeText(letter); setCopied(true); setTimeout(() => setCopied(false), 1500); }} className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold text-white">
+          <button type="button" onClick={() => { navigator.clipboard.writeText(letter); setCopied(true); setTimeout(() => setCopied(false), 1500); }} className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold text-white">
             {copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />} {copied ? "Copied!" : "Copy Cover Letter"}
           </button>
         </div>
@@ -101,12 +106,6 @@ export function CoverLetterTool() {
     </div>
   );
 }
-
-
-
-
-
-
 
 interface SaleRow { id: string; item: string; sold: number; cost: number; date: string; }
 
@@ -143,14 +142,14 @@ export function DailySalesTrackerTool() {
         <input type="number" value={sold} onChange={(e) => setSold(e.target.value)} placeholder="Selling Price" className="rounded-xl border border-slate-300 px-3 py-2.5 text-sm" />
         <input type="number" value={cost} onChange={(e) => setCost(e.target.value)} placeholder="Your Cost" className="rounded-xl border border-slate-300 px-3 py-2.5 text-sm" />
       </div>
-      <button onClick={addSale} className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-5 py-2.5 text-sm font-bold text-white"><Plus className="h-4 w-4" /> Log Sale</button>
+      <button type="button" onClick={addSale} className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-5 py-2.5 text-sm font-bold text-white"><Plus className="h-4 w-4" /> Log Sale</button>
       <div className="space-y-2">
         {rows.map((r) => (
           <div key={r.id} className="flex items-center justify-between rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs">
             <div><strong className="text-slate-900">{r.item}</strong> <span className="text-slate-400">• {r.date}</span></div>
             <div className="flex items-center gap-3">
               <span className="font-bold text-emerald-700">Profit: {(r.sold - r.cost).toLocaleString()}</span>
-              <button onClick={() => { const next = rows.filter((x) => x.id !== r.id); setRows(next); saveOfflineWork("daily_sales", next); }} className="text-red-500"><Trash2 className="h-4 w-4" /></button>
+              <button type="button" onClick={() => { const next = rows.filter((x) => x.id !== r.id); setRows(next); saveOfflineWork("daily_sales", next); }} className="text-red-500"><Trash2 className="h-4 w-4" /></button>
             </div>
           </div>
         ))}
