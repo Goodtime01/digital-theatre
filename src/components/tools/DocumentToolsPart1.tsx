@@ -41,14 +41,15 @@ export function PdfToWordTool() {
   const convert = async () => {
     if (!file || busy) return;
     setBusy(true); setError("");
-    let pdf: { numPages: number; getPage: (n: number) => Promise<{ getTextContent: () => Promise<{ items: unknown[] }> }>; destroy: () => Promise<void> } | null = null;
+    let pdf: { destroy: () => Promise<void> } | null = null;
     try {
       const pdfjs = await getPdfJs();
-      pdf = await pdfjs.getDocument({ data: await file.arrayBuffer() }).promise;
+      const loaded = await pdfjs.getDocument({ data: await file.arrayBuffer() }).promise;
+      pdf = loaded;
       const { Document, Packer, Paragraph, TextRun } = await import("docx");
       const paragraphs = [];
-      for (let p = 1; p <= pdf.numPages; p++) {
-        const page = await pdf.getPage(p);
+      for (let p = 1; p <= loaded.numPages; p++) {
+        const page = await loaded.getPage(p);
         const content = await page.getTextContent();
         const text = content.items.map((i) => (typeof i === "object" && i !== null && "str" in i ? String((i as { str: string }).str) : "")).join(" ").trim();
         paragraphs.push(new Paragraph({ children: [new TextRun({ text: text || `[Page ${p}]`, size: 22 })] }));
@@ -127,6 +128,8 @@ export function WordToPdfTool() {
   );
 }
 
+
+
 export function PdfToImageTool() {
   const [file, setFile] = useState<File | null>(null);
   const [busy, setBusy] = useState(false);
@@ -136,13 +139,14 @@ export function PdfToImageTool() {
   const convert = async () => {
     if (!file || busy) return;
     setBusy(true); setImages([]); setError("");
-    let pdf: Awaited<ReturnType<Awaited<ReturnType<typeof getPdfJs>>["getDocument"]>["promise"]> | null = null;
+    let pdf: { destroy: () => Promise<void> } | null = null;
     try {
       const pdfjs = await getPdfJs();
-      pdf = await pdfjs.getDocument({ data: await file.arrayBuffer() }).promise;
+      const loaded = await pdfjs.getDocument({ data: await file.arrayBuffer() }).promise;
+      pdf = loaded;
       const urls: string[] = [];
-      for (let p = 1; p <= pdf.numPages; p++) {
-        const page = await pdf.getPage(p);
+      for (let p = 1; p <= loaded.numPages; p++) {
+        const page = await loaded.getPage(p);
         const vp = page.getViewport({ scale: 1.5 });
         const canvas = document.createElement("canvas");
         canvas.width = vp.width; canvas.height = vp.height;
@@ -151,17 +155,11 @@ export function PdfToImageTool() {
           if (!ctx) throw new Error("Canvas unavailable.");
           await page.render({ canvasContext: ctx, viewport: vp }).promise;
           urls.push(canvas.toDataURL("image/png"));
-        } finally {
-          releaseCanvas(canvas);
-        }
+        } finally { releaseCanvas(canvas); }
       }
       setImages(urls);
-    } catch {
-      setError("Could not render PDF pages. Check if the PDF is password-locked.");
-    } finally {
-      if (pdf) await pdf.destroy().catch(() => {});
-      setBusy(false);
-    }
+    } catch { setError("Could not render PDF pages."); }
+    finally { if (pdf) await pdf.destroy().catch(() => {}); setBusy(false); }
   };
 
   return (
@@ -179,9 +177,7 @@ export function PdfToImageTool() {
         {images.map((src, i) => (
           <div key={i} className="space-y-2 rounded-xl border border-slate-200 p-3">
             <img src={src} alt={`Page ${i + 1}`} className="w-full rounded-lg border" />
-            <a href={src} download={`page-${i + 1}.png`} className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-2 text-xs font-bold text-white">
-              <Download className="h-3.5 w-3.5" /> Save Page {i + 1}
-            </a>
+            <a href={src} download={`page-${i + 1}.png`} className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-2 text-xs font-bold text-white"><Download className="h-3.5 w-3.5" /> Save Page {i + 1}</a>
           </div>
         ))}
       </div>
@@ -210,9 +206,8 @@ export function ImageToPdfTool() {
       }
       const bytes = await pdfDoc.save();
       setPdfBlob(new Blob([bytes.buffer as ArrayBuffer], { type: "application/pdf" }));
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Failed to build PDF from images.");
-    } finally { setBusy(false); }
+    } catch (e) { setError(e instanceof Error ? e.message : "Failed to build PDF."); }
+    finally { setBusy(false); }
   };
 
   return (
@@ -226,11 +221,7 @@ export function ImageToPdfTool() {
         {busy && <Loader2 className="h-4 w-4 animate-spin" />} Create PDF
       </button>
       {error && <p className="text-sm text-red-600">{error}</p>}
-      {pdfBlob && (
-        <button type="button" onClick={() => triggerBlobDownload(pdfBlob, "photos.pdf")} className="ml-3 inline-flex items-center gap-2 rounded-xl bg-slate-900 px-5 py-3 text-sm font-bold text-white">
-          <Download className="h-4 w-4" /> Download PDF
-        </button>
-      )}
+      {pdfBlob && <button type="button" onClick={() => triggerBlobDownload(pdfBlob, "photos.pdf")} className="ml-3 inline-flex items-center gap-2 rounded-xl bg-slate-900 px-5 py-3 text-sm font-bold text-white"><Download className="h-4 w-4" /> Download PDF</button>}
     </div>
   );
 }
@@ -238,6 +229,7 @@ export function ImageToPdfTool() {
 export function ImageToWordTool() {
   const [file, setFile] = useState<File | null>(null);
   const [busy, setBusy] = useState(false);
+  const [statusMsg, setStatusMsg] = useState("");
   const [text, setText] = useState("");
   const [docxBlob, setDocxBlob] = useState<Blob | null>(null);
   const [copied, setCopied] = useState(false);
@@ -245,23 +237,16 @@ export function ImageToWordTool() {
 
   const runOcr = async () => {
     if (!file || busy) return;
-    setBusy(true); setError("");
-    let worker: { recognize: (img: File) => Promise<{ data: { text: string } }>; terminate: () => Promise<unknown> } | null = null;
+    setBusy(true); setError(""); setStatusMsg("Starting...");
     try {
-      const { createWorker } = await import("tesseract.js");
-      worker = await createWorker("eng");
-      const { data } = await worker.recognize(file);
-      const extracted = data.text.trim() || "No readable text found.";
+      const { runSmartOcr } = await import("@/lib/ocrHelper");
+      const extracted = await runSmartOcr(file, setStatusMsg);
       setText(extracted);
       const { Document, Packer, Paragraph, TextRun } = await import("docx");
       const doc = new Document({ sections: [{ children: extracted.split("\n").map((line) => new Paragraph({ children: [new TextRun(line)] })) }] });
       setDocxBlob(await Packer.toBlob(doc));
-    } catch {
-      setError("OCR failed. Ensure internet on first OCR run and try a clearer photo.");
-    } finally {
-      if (worker) await worker.terminate().catch(() => {});
-      setBusy(false);
-    }
+    } catch (e) { setError(e instanceof Error ? e.message : "OCR failed. Try a clearer photo."); }
+    finally { setBusy(false); setStatusMsg(""); }
   };
 
   return (
@@ -272,7 +257,7 @@ export function ImageToWordTool() {
         <input type="file" accept="image/*" className="hidden" onChange={(e) => setFile(e.target.files?.[0] || null)} />
       </label>
       <button type="button" onClick={runOcr} disabled={!file || busy} className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-6 py-3 text-sm font-bold text-white disabled:opacity-50">
-        {busy && <Loader2 className="h-4 w-4 animate-spin" />} Scan to Word (.docx)
+        {busy && <Loader2 className="h-4 w-4 animate-spin" />} {busy ? statusMsg : "Scan to Word (.docx)"}
       </button>
       {error && <p className="text-sm text-red-600">{error}</p>}
       {text && (
