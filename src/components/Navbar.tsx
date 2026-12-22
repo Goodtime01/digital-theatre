@@ -1,24 +1,20 @@
 "use client";
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { Zap, Crown, LogIn, LogOut, Cloud } from "lucide-react";
+import { Infinity as InfinityIcon, LogIn, LogOut, Cloud } from "lucide-react";
 import { GoogleAuthProvider, onAuthStateChanged, signInWithPopup, signOut, User } from "firebase/auth";
 import { auth, isFirebaseConfigured } from "@/lib/firebase";
 import { restoreCloudToLocal, syncLocalToCloud } from "@/lib/cloudSync";
 import { LANG_LABELS, LangCode, setAppLang, useLang } from "@/lib/i18n";
-import { CURRENCIES, CurrencyCode, detectDefaultCurrency, getUsageState } from "@/lib/appState";
+import { CURRENCIES, CurrencyCode, detectDefaultCurrency } from "@/lib/appState";
 
 export default function Navbar() {
-  const [currency, setCurrency] = useState<CurrencyCode>("USD");
-  const [usage, setUsage] = useState({ used: 0, limit: 5, isPro: false, remaining: 5 });
+  const [currency, setCurrency] = useState<CurrencyCode>("NGN");
   const [user, setUser] = useState<User | null>(null);
   const { lang, t } = useLang();
 
   useEffect(() => {
     setCurrency(detectDefaultCurrency());
-    setUsage(getUsageState());
-    const onUsage = () => setUsage(getUsageState());
-    window.addEventListener("ht-usage-updated", onUsage);
 
     let unsub = () => {};
     if (isFirebaseConfigured && auth) {
@@ -34,7 +30,6 @@ export default function Navbar() {
     window.addEventListener("ht-work-saved", onWorkSaved);
 
     return () => {
-      window.removeEventListener("ht-usage-updated", onUsage);
       window.removeEventListener("ht-work-saved", onWorkSaved);
       unsub();
     };
@@ -51,7 +46,7 @@ export default function Navbar() {
     try {
       await signInWithPopup(auth, new GoogleAuthProvider());
     } catch {
-      alert("Pop-up blocked or cancelled. Please allow pop-ups in your browser to sign in.");
+      alert("Pop-up blocked or cancelled. Open in Chrome to sign in with Google.");
     }
   };
 
@@ -94,6 +89,7 @@ export default function Navbar() {
           {isFirebaseConfigured && (
             user ? (
               <button
+                type="button"
                 onClick={() => auth && signOut(auth)}
                 className="inline-flex items-center gap-1 rounded-xl border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-xs font-bold text-emerald-800"
               >
@@ -103,6 +99,7 @@ export default function Navbar() {
               </button>
             ) : (
               <button
+                type="button"
                 onClick={handleGoogleLogin}
                 className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-700 hover:border-emerald-400"
               >
@@ -112,20 +109,9 @@ export default function Navbar() {
             )
           )}
 
-          <Link
-            href="/pricing"
-            className="inline-flex items-center gap-1 rounded-xl bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white shadow-sm hover:bg-emerald-700"
-          >
-            {usage.isPro ? (
-              <>
-                <Crown className="h-3.5 w-3.5" /> ∞ Unlimited
-              </>
-            ) : (
-              <>
-                <Zap className="h-3.5 w-3.5" /> {usage.remaining}/5 • {t.goPro} ({CURRENCIES[currency].proPriceFormatted})
-              </>
-            )}
-          </Link>
+          <span className="inline-flex items-center gap-1 rounded-xl bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white shadow-sm">
+            <InfinityIcon className="h-4 w-4" /> Unlimited
+          </span>
         </div>
       </div>
     </header>
