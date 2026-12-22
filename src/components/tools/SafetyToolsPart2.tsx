@@ -1,28 +1,20 @@
 "use client";
 import { useState } from "react";
 import { fetchWithTimeout, triggerBlobDownload } from "@/lib/browserUtils";
+import { runSmartOcr } from "@/lib/ocrHelper";
 import { parsePhoneNumberFromString, CountryCode } from "libphonenumber-js";
 import { Copy, Check, Download, Upload, Loader2, Landmark, PhoneCall } from "lucide-react";
 
 const NIGERIAN_BANKS = [
-  { name: "Access Bank", code: "044" },
-  { name: "First Bank of Nigeria", code: "011" },
-  { name: "GTBank (Guaranty Trust)", code: "058" },
-  { name: "UBA (United Bank for Africa)", code: "033" },
-  { name: "Zenith Bank", code: "057" },
-  { name: "OPay (Paycom)", code: "999992" },
-  { name: "PalmPay", code: "999991" },
-  { name: "Kuda Microfinance Bank", code: "50211" },
-  { name: "Moniepoint MFB", code: "50515" },
-  { name: "Fidelity Bank", code: "070" },
-  { name: "FCMB", code: "214" },
-  { name: "Stanbic IBTC Bank", code: "221" },
-  { name: "Sterling Bank", code: "232" },
-  { name: "Union Bank", code: "032" },
-  { name: "Wema Bank", code: "035" },
-  { name: "Polaris Bank", code: "076" },
-  { name: "Ecobank Nigeria", code: "050" },
-  { name: "Providus Bank", code: "101" },
+  { name: "Access Bank", code: "044" }, { name: "First Bank of Nigeria", code: "011" },
+  { name: "GTBank (Guaranty Trust)", code: "058" }, { name: "UBA (United Bank for Africa)", code: "033" },
+  { name: "Zenith Bank", code: "057" }, { name: "OPay (Paycom)", code: "999992" },
+  { name: "PalmPay", code: "999991" }, { name: "Kuda Microfinance Bank", code: "50211" },
+  { name: "Moniepoint MFB", code: "50515" }, { name: "Fidelity Bank", code: "070" },
+  { name: "FCMB", code: "214" }, { name: "Stanbic IBTC Bank", code: "221" },
+  { name: "Sterling Bank", code: "232" }, { name: "Union Bank", code: "032" },
+  { name: "Wema Bank", code: "035" }, { name: "Polaris Bank", code: "076" },
+  { name: "Ecobank Nigeria", code: "050" }, { name: "Providus Bank", code: "101" },
 ];
 
 function getNigerianCarrierHint(national: string) {
@@ -45,18 +37,11 @@ export function PhoneCheckerTool() {
   const checkPhone = () => {
     setError("");
     const parsed = parsePhoneNumberFromString(phoneInput.trim(), defaultCountry);
-    if (!parsed) {
-      setInfo(null);
-      return setError("Could not recognize that phone number format.");
-    }
+    if (!parsed) { setInfo(null); return setError("Could not recognize that phone number format."); }
     const national = parsed.formatNational();
     setInfo({
-      valid: parsed.isValid(),
-      country: parsed.country || "Unknown",
-      type: parsed.getType() || "MOBILE / UNKNOWN",
-      international: parsed.formatInternational(),
-      national,
-      carrierHint: parsed.country === "NG" ? getNigerianCarrierHint(national) : null,
+      valid: parsed.isValid(), country: parsed.country || "Unknown", type: parsed.getType() || "MOBILE / UNKNOWN",
+      international: parsed.formatInternational(), national, carrierHint: parsed.country === "NG" ? getNigerianCarrierHint(national) : null,
     });
   };
 
@@ -68,9 +53,7 @@ export function PhoneCheckerTool() {
           <option value="GH">🇬🇭 Ghana (+233)</option><option value="KE">🇰🇪 Kenya (+254)</option><option value="ZA">🇿🇦 South Africa (+27)</option><option value="IN">🇮🇳 India (+91)</option>
         </select>
         <input type="tel" value={phoneInput} onChange={(e) => setPhoneInput(e.target.value)} placeholder="Enter number (e.g. 08031234567)" className="flex-1 rounded-xl border border-slate-300 px-4 py-3 text-sm" />
-        <button type="button" onClick={checkPhone} className="inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-600 px-6 py-3 text-sm font-bold text-white">
-          <PhoneCall className="h-4 w-4" /> Check Number
-        </button>
+        <button type="button" onClick={checkPhone} className="inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-600 px-6 py-3 text-sm font-bold text-white"><PhoneCall className="h-4 w-4" /> Check Number</button>
       </div>
       {error && <p className="text-sm font-medium text-red-600">{error}</p>}
       {info && (
@@ -90,8 +73,7 @@ export function PhoneCheckerTool() {
 function validateIbanMod97(raw: string) {
   const iban = raw.replace(/\s+/g, "").toUpperCase();
   if (!/^[A-Z]{2}\d{2}[A-Z0-9]{10,30}$/.test(iban)) return false;
-  const rearranged = iban.slice(4) + iban.slice(0, 4);
-  const numeric = rearranged.replace(/[A-Z]/g, (ch) => String(ch.charCodeAt(0) - 55));
+  const numeric = (iban.slice(4) + iban.slice(0, 4)).replace(/[A-Z]/g, (ch) => String(ch.charCodeAt(0) - 55));
   let remainder = 0;
   for (let i = 0; i < numeric.length; i++) remainder = (remainder * 10 + Number(numeric[i])) % 97;
   return remainder === 1;
@@ -108,25 +90,19 @@ export function BankCheckerTool() {
 
   const verifyAccount = async () => {
     if (loading) return;
-    setError(""); setResult("");
-    setLoading(true);
+    setError(""); setResult(""); setLoading(true);
     try {
       if (mode === "iban") {
         if (!validateIbanMod97(iban)) { setError("Invalid IBAN checksum."); return; }
         if (!navigator.onLine) { setResult("IBAN format is VALID (connect online for live bank lookup)."); return; }
       }
-      const res = await fetchWithTimeout(
-        "/api/safety/resolve-bank",
-        { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ mode, bankCode, accountNumber, iban }) },
-        10000
-      );
+      const res = await fetchWithTimeout("/api/safety/resolve-bank", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ mode, bankCode, accountNumber, iban }) }, 10000);
       const data = await res.json();
       if (!res.ok) setError(data.error || "Verification failed.");
       else if (mode === "nuban") setResult(data.liveResolved ? `Account Holder: ${data.accountName} (${data.accountNumber})` : data.message);
       else setResult(`Valid IBAN • Bank: ${data.bankName} • BIC: ${data.bic} ${data.city}`);
-    } catch {
-      setError("Network timeout while verifying account. Please retry.");
-    } finally { setLoading(false); }
+    } catch { setError("Network timeout verifying account. Please retry."); }
+    finally { setLoading(false); }
   };
 
   return (
@@ -137,9 +113,7 @@ export function BankCheckerTool() {
       </div>
       {mode === "nuban" ? (
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <select value={bankCode} onChange={(e) => setBankCode(e.target.value)} className="rounded-xl border border-slate-300 bg-white px-3.5 py-3 text-sm">
-            {NIGERIAN_BANKS.map((b) => <option key={b.code} value={b.code}>{b.name}</option>)}
-          </select>
+          <select value={bankCode} onChange={(e) => setBankCode(e.target.value)} className="rounded-xl border border-slate-300 bg-white px-3.5 py-3 text-sm">{NIGERIAN_BANKS.map((b) => <option key={b.code} value={b.code}>{b.name}</option>)}</select>
           <input type="text" maxLength={10} value={accountNumber} onChange={(e) => setAccountNumber(e.target.value.replace(/\D/g, ""))} placeholder="10-digit account number" className="rounded-xl border border-slate-300 px-4 py-3 text-sm" />
         </div>
       ) : (
@@ -156,28 +130,20 @@ export function BankCheckerTool() {
 
 export function ScreenshotOcrTool() {
   const [imageFile, setImageFile] = useState<File | null>(null);
-  const [progress, setProgress] = useState(0);
+  const [statusMsg, setStatusMsg] = useState("");
   const [running, setRunning] = useState(false);
   const [text, setText] = useState("");
+  const [error, setError] = useState("");
   const [copied, setCopied] = useState(false);
 
   const extractText = async () => {
     if (!imageFile || running) return;
-    setRunning(true); setProgress(5); setText("");
-    let worker: { recognize: (img: File) => Promise<{ data: { text: string } }>; terminate: () => Promise<unknown> } | null = null;
+    setRunning(true); setError(""); setText(""); setStatusMsg("Starting...");
     try {
-      const { createWorker } = await import("tesseract.js");
-      worker = await createWorker("eng", 1, {
-        logger: (m) => { if (m.status === "recognizing text" && typeof m.progress === "number") setProgress(Math.round(m.progress * 100)); },
-      });
-      const { data } = await worker.recognize(imageFile);
-      setText(data.text.trim() || "No readable text found in this screenshot.");
-    } catch {
-      setText("Failed to extract text. Check connection on first OCR run and try a clearer image.");
-    } finally {
-      if (worker) await worker.terminate().catch(() => {});
-      setRunning(false);
-    }
+      setText(await runSmartOcr(imageFile, setStatusMsg));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Failed to extract text. Try a clearer image.");
+    } finally { setRunning(false); setStatusMsg(""); }
   };
 
   return (
@@ -189,8 +155,9 @@ export function ScreenshotOcrTool() {
       </label>
       <button type="button" onClick={extractText} disabled={!imageFile || running} className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-6 py-3 text-sm font-bold text-white disabled:opacity-50">
         {running && <Loader2 className="h-4 w-4 animate-spin" />}
-        {running ? `Extracting... ${progress}%` : "Extract Text"}
+        {running ? statusMsg : "Extract Text"}
       </button>
+      {error && <p className="text-sm font-medium text-red-600">{error}</p>}
       {text && (
         <div className="space-y-3">
           <textarea rows={7} value={text} onChange={(e) => setText(e.target.value)} className="w-full rounded-xl border border-slate-200 bg-slate-50 p-3.5 text-sm" />
