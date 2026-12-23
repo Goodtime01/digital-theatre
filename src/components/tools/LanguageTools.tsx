@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import { fetchWithTimeout, triggerBlobDownload } from "@/lib/browserUtils";
-import { Copy, Check, Download, Languages, Loader2 } from "lucide-react";
+import { Copy, Check, Download, Languages, Loader2, Share2 } from "lucide-react";
 
 const PIDGIN_RULES: [RegExp, string][] = [
   [/\bgood morning\b/gi, "how far / morning o"], [/\bhow much is it\b/gi, "how much e be"],
@@ -29,6 +29,24 @@ const LOCAL_PHRASEBOOK: Record<string, Record<string, string>> = {
   },
 };
 
+const GLOBAL_BASIC: Record<string, Record<string, string>> = {
+  Spanish: {
+    "hello": "Hola", "good morning": "Buenos días", "thank you": "Muchas gracias", "please": "Por favor",
+    "how much": "¿Cuánto cuesta?", "yes": "Sí", "no": "No", "afraid": "Asustado / Con miedo",
+    "welcome": "Bienvenido", "available": "Disponible", "order now": "Pide ahora", "friend": "Amigo",
+  },
+  French: {
+    "hello": "Bonjour", "good morning": "Bonjour", "thank you": "Merci beaucoup", "please": "S'il vous plaît",
+    "how much": "Combien ça coûte ?", "yes": "Oui", "no": "Non", "afraid": "Effrayé / Peur",
+    "welcome": "Bienvenue", "available": "Disponible", "order now": "Commandez maintenant", "friend": "Ami",
+  },
+  Portuguese: {
+    "hello": "Olá", "good morning": "Bom dia", "thank you": "Muito obrigado", "please": "Por favor",
+    "how much": "Quanto custa?", "yes": "Sim", "no": "Não", "afraid": "Com medo",
+    "welcome": "Bem-vindo", "available": "Disponível", "order now": "Peça agora", "friend": "Amigo",
+  },
+};
+
 function offlineTranslate(slug: string, text: string, target: string): string {
   const lower = text.trim().toLowerCase();
   if (slug === "pidgin-translator") {
@@ -43,7 +61,12 @@ function offlineTranslate(slug: string, text: string, target: string): string {
     }
     return `Quick ${target} Business Phrases:\n` + Object.entries(dict).map(([k, v]) => `• ${k} → ${v}`).join("\n");
   }
-  return "Network slow or offline. Reconnect briefly for full Spanish / French / Portuguese translation.";
+  const gDict = GLOBAL_BASIC[target] || GLOBAL_BASIC.Spanish;
+  if (gDict[lower]) return gDict[lower];
+  for (const [k, v] of Object.entries(gDict)) {
+    if (lower.includes(k)) return `${v} (${target})`;
+  }
+  return "Live translation server unreachable right now. Check GROQ_API_KEY in Vercel or retry in a moment.";
 }
 
 export default function LanguageTools({ slug }: { slug: string }) {
@@ -65,12 +88,12 @@ export default function LanguageTools({ slug }: { slug: string }) {
           const res = await fetchWithTimeout(
             "/api/ai/process",
             { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ task, text: input, option: target }) },
-            9000
+            15000
           );
           const data = await res.json();
           if (data?.result) { setOutput(data.result); return; }
         } catch {
-          // Gracefully fall back on timeout
+          // Fall back cleanly
         }
       }
       setOutput(offlineTranslate(slug, input, target));
@@ -99,8 +122,11 @@ export default function LanguageTools({ slug }: { slug: string }) {
             <button type="button" onClick={() => { navigator.clipboard.writeText(output); setCopied(true); setTimeout(() => setCopied(false), 2000); }} className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2.5 text-xs font-bold text-white">
               {copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />} {copied ? "Copied!" : "Copy"}
             </button>
+            <a href={`https://wa.me/?text=${encodeURIComponent(output)}`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-4 py-2.5 text-xs font-bold text-white">
+              <Share2 className="h-4 w-4" /> WhatsApp
+            </a>
             <button type="button" onClick={() => triggerBlobDownload(new Blob([output], { type: "text/plain" }), `translation-${target.toLowerCase()}.txt`)} className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-xs font-bold text-slate-800">
-              <Download className="h-4 w-4" /> Download .txt
+              <Download className="h-4 w-4" /> .txt
             </button>
           </div>
         </div>
