@@ -1,26 +1,51 @@
 "use client";
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { Infinity as InfinityIcon, LogIn, LogOut, Cloud } from "lucide-react";
+import { Zap, Crown, Infinity as InfinityIcon, LogIn, LogOut, Cloud } from "lucide-react";
 import { GoogleAuthProvider, onAuthStateChanged, signInWithPopup, signOut, User } from "firebase/auth";
 import { auth, isFirebaseConfigured } from "@/lib/firebase";
 import { restoreCloudToLocal, syncLocalToCloud } from "@/lib/cloudSync";
 import { LANG_LABELS, LangCode, setAppLang, useLang } from "@/lib/i18n";
-import { CURRENCIES, CurrencyCode, detectDefaultCurrency } from "@/lib/appState";
+import { CURRENCIES, CurrencyCode, detectDefaultCurrency, getUsageState } from "@/lib/appState";
 
 export default function Navbar() {
   const [currency, setCurrency] = useState<CurrencyCode>("NGN");
+  const [usage, setUsage] = useState({ used: 0, limit: 5, isPro: false, isOwner: false, remaining: 5 });
   const [user, setUser] = useState<User | null>(null);
   const { lang, t } = useLang();
 
   useEffect(() => {
     setCurrency(detectDefaultCurrency());
+    setUsage(getUsageState());
+    const onUsage = () => setUsage(getUsageState());
+    window.addEventListener("ht-usage-updated", onUsage);
 
     let unsub = () => {};
     if (isFirebaseConfigured && auth) {
       unsub = onAuthStateChanged(auth, async (u) => {
         setUser(u);
-        if (u) await restoreCloudToLocal(u.uid);
+        if (u) {
+          await restoreCloudToLocal(u.uid);
+          if (u.email) {
+            try {
+              const res = await fetch(`/api/billing/paystack?email=${encodeURIComponent(u.email)}`);
+              const data = await res.json();
+              if (data.owner) {
+                localStorage.setItem("ht_is_owner", "true");
+                localStorage.setItem("ht_is_pro", "true");
+              } else if (data.active) {
+                localStorage.removeItem("ht_is_owner");
+                localStorage.setItem("ht_is_pro", "true");
+              } else {
+                localStorage.removeItem("ht_is_owner");
+                localStorage.removeItem("ht_is_pro");
+              }
+              window.dispatchEvent(new Event("ht-usage-updated"));
+            } catch {
+              // Ignore offline check
+            }
+          }
+        }
       });
     }
 
@@ -30,6 +55,7 @@ export default function Navbar() {
     window.addEventListener("ht-work-saved", onWorkSaved);
 
     return () => {
+      window.removeEventListener("ht-usage-updated", onUsage);
       window.removeEventListener("ht-work-saved", onWorkSaved);
       unsub();
     };
@@ -48,6 +74,14 @@ export default function Navbar() {
     } catch {
       alert("Pop-up blocked or cancelled. Open in Chrome to sign in with Google.");
     }
+  };
+
+  const handleLogout = async () => {
+    if (!auth) return;
+    localStorage.removeItem("ht_is_owner");
+    localStorage.removeItem("ht_is_pro");
+    await signOut(auth);
+    window.dispatchEvent(new Event("ht-usage-updated"));
   };
 
   return (
@@ -90,7 +124,7 @@ export default function Navbar() {
             user ? (
               <button
                 type="button"
-                onClick={() => auth && signOut(auth)}
+                onClick={handleLogout}
                 className="inline-flex items-center gap-1 rounded-xl border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-xs font-bold text-emerald-800"
               >
                 <Cloud className="h-3.5 w-3.5" />
@@ -109,9 +143,18 @@ export default function Navbar() {
             )
           )}
 
-          <span className="inline-flex items-center gap-1 rounded-xl bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white shadow-sm">
-            <InfinityIcon className="h-4 w-4" /> Unlimited
-          </span>
+          <Link
+            href="/pricing"
+            className="inline-flex items-center gap-1 rounded-xl bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white shadow-sm hover:bg-emerald-700"
+          >
+            {usage.isOwner ? (
+              <><InfinityIcon className="h-3.5 w-3.5" /> Owner</>
+            ) : usage.isPro ? (
+              <><Crown className="h-3.5 w-3.5" /> Pro</>
+            ) : (
+              <><Zap className="h-3.5 w-3.5" /> {usage.remaining}/5 • {t.goPro} ({CURRENCIES[currency].proPriceFormatted})</>
+            )}
+          </Link>
         </div>
       </div>
     </header>
