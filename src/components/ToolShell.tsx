@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { ArrowLeft, Lock, Share2 } from "lucide-react";
 import { useEffect, useState } from "react";
-import { getUsageState } from "@/lib/appState";
+import { consumeUsage, getUsageState } from "@/lib/appState";
 import { useLang } from "@/lib/i18n";
 import { TOOLS } from "@/data/tools";
 import ToolGuide from "@/components/ToolGuide";
@@ -13,6 +13,9 @@ interface ToolShellProps {
   offlineReady: boolean;
   children: React.ReactNode;
 }
+
+const IGNORE_BTN_RE =
+  /^(copy|copied|swap|add|mark|✓ paid|collected|not collected|refresh|nuban|iban|🇳🇬|🌍|instagram|whatsapp dp|passport|youtube)/i;
 
 export default function ToolShell({ title, description, children }: ToolShellProps) {
   const [isPro, setIsPro] = useState(false);
@@ -46,6 +49,28 @@ export default function ToolShell({ title, description, children }: ToolShellPro
       // Ignore until AdSense script initializes
     }
   }, [isPro, adsClient, adsSlot]);
+
+  const handleToolAction = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (isPro) return;
+    const target = e.target as HTMLElement | null;
+    const btn = target?.closest("button");
+    if (!btn || btn.disabled) return;
+    const label = (btn.textContent || "").trim();
+    if (!label || IGNORE_BTN_RE.test(label)) return;
+    consumeUsage();
+  };
+
+  const handleFilePick = (e: React.ChangeEvent<HTMLDivElement>) => {
+    if (isPro) return;
+    const target = e.target as HTMLInputElement | null;
+    if (
+      target?.type === "file" &&
+      target.files?.length &&
+      (matchedTool?.slug === "fake-receipt-checker" || matchedTool?.slug === "whatsapp-status-downloader")
+    ) {
+      consumeUsage();
+    }
+  };
 
   const waShare = `https://wa.me/?text=${encodeURIComponent(
     `Check out this free "${title}" tool on Hustler Tools: ${shareUrl}`
@@ -93,7 +118,9 @@ export default function ToolShell({ title, description, children }: ToolShellPro
             </Link>
           </div>
         ) : (
-          <div className="mt-6">{children}</div>
+          <div className="mt-6" onClickCapture={handleToolAction} onChangeCapture={handleFilePick}>
+            {children}
+          </div>
         )}
       </div>
 
