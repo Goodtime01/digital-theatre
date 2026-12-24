@@ -29,6 +29,7 @@ export function detectDefaultCurrency(): CurrencyCode {
 }
 
 const DAILY_FREE_LIMIT = 5;
+let lastConsumeMs = 0;
 
 export function getUsageState(): {
   used: number;
@@ -68,6 +69,12 @@ export function consumeUsage(): { allowed: boolean; remaining: number } {
   const state = getUsageState();
   if (state.isPro) return { allowed: true, remaining: 999999 };
   if (state.used >= state.limit) return { allowed: false, remaining: 0 };
+
+  const now = Date.now();
+  if (now - lastConsumeMs < 4000) {
+    return { allowed: true, remaining: state.remaining };
+  }
+  lastConsumeMs = now;
 
   const today = new Date().toISOString().slice(0, 10);
   const nextCount = state.used + 1;
