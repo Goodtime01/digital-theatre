@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Check, Crown, Loader2, ShieldCheck } from "lucide-react";
 import { CURRENCIES, CurrencyCode, detectDefaultCurrency } from "@/lib/appState";
 import { fetchWithTimeout, isNativeAppShell } from "@/lib/browserUtils";
@@ -8,36 +8,63 @@ export default function PricingPage() {
   const [currency, setCurrency] = useState<CurrencyCode>("NGN");
   const [email, setEmail] = useState("");
   const [restoreEmail, setRestoreEmail] = useState("");
+  const [pendingRef, setPendingRef] = useState("");
   const [isPro, setIsPro] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
 
+  const verifyReference = useCallback(async (ref: string, silent = false) => {
+    if (!ref) return;
+    if (!silent) setBusy(true);
+    try {
+      const res = await fetchWithTimeout(`/api/billing/paystack?reference=${encodeURIComponent(ref)}`, {}, 12000);
+      const d = await res.json();
+      if (d.active) {
+        localStorage.removeItem("ht_pending_ref");
+        localStorage.setItem("ht_is_pro", "true");
+        setPendingRef("");
+        setIsPro(true);
+        window.dispatchEvent(new Event("ht-usage-updated"));
+        setMessage("Payment verified! Hustler Pro is now active on this device.");
+      } else if (!silent) {
+        setMessage("Payment not completed yet. Complete payment in Paystack, then tap Verify.");
+      }
+    } catch {
+      if (!silent) setMessage("Could not verify payment right now. Check internet and tap Verify.");
+    } finally {
+      if (!silent) setBusy(false);
+    }
+  }, []);
+
   useEffect(() => {
     setCurrency(detectDefaultCurrency());
     setIsPro(localStorage.getItem("ht_is_pro") === "true" || localStorage.getItem("ht_is_owner") === "true");
+    const savedRef = localStorage.getItem("ht_pending_ref") || "";
+    if (savedRef) setPendingRef(savedRef);
+
     const onCur = () => setCurrency(detectDefaultCurrency());
     window.addEventListener("ht-currency-updated", onCur);
 
-    const ref = new URLSearchParams(window.location.search).get("reference");
-    if (ref) {
-      setBusy(true);
-      fetchWithTimeout(`/api/billing/paystack?reference=${encodeURIComponent(ref)}`, {}, 12000)
-        .then((r) => r.json())
-        .then((d) => {
-          if (d.active) {
-            localStorage.setItem("ht_is_pro", "true");
-            setIsPro(true);
-            window.dispatchEvent(new Event("ht-usage-updated"));
-            setMessage("Payment verified! Hustler Pro is now active on this device.");
-          } else {
-            setMessage("Payment was not completed.");
-          }
-        })
-        .catch(() => setMessage("Could not verify payment right now."))
-        .finally(() => setBusy(false));
-    }
-    return () => window.removeEventListener("ht-currency-updated", onCur);
-  }, []);
+    const urlRef = new URLSearchParams(window.location.search).get("reference");
+    if (urlRef) verifyReference(urlRef);
+
+    const onReturnToApp = () => {
+      const ref = localStorage.getItem("ht_pending_ref");
+      if (ref && document.visibilityState === "visible") verifyReference(ref, true);
+    };
+    const onFocus = () => {
+      const ref = localStorage.getItem("ht_pending_ref");
+      if (ref) verifyReference(ref, true);
+    };
+
+    document.addEventListener("visibilitychange", onReturnToApp);
+    window.addEventListener("focus", onFocus);
+    return () => {
+      window.removeEventListener("ht-currency-updated", onCur);
+      document.removeEventListener("visibilitychange", onReturnToApp);
+      window.removeEventListener("focus", onFocus);
+    };
+  }, [verifyReference]);
 
   const startPaystack = async () => {
     if (!email.includes("@")) return setMessage("Please enter a valid email address.");
@@ -46,6 +73,7 @@ export default function PricingPage() {
       const callbackUrl = isNativeAppShell()
         ? "https://digital-theatre.name.ng/pricing"
         : `${window.location.origin}/pricing`;
+
       const res = await fetchWithTimeout(
         "/api/billing/paystack",
         {
@@ -56,15 +84,37 @@ export default function PricingPage() {
         12000
       );
       const data = await res.json();
-      if (data.url) window.location.href = data.url;
-      else setMessage(data.error || "Could not open Paystack checkout.");
+
+      if (data.owner) {
+        localStorage.setItem("ht_is_owner", "true");
+        localStorage.setItem("ht_is_pro", "true");
+        setIsPro(true);
+        window.dispatchEvent(new Event("ht-usage-updated"));
+        setMessage("Welcome Boss! Owner ∞ Unlimited activated.");
+        return;
+      }
+
+      if (data.url) {
+        if (data.reference) {
+          localStorage.setItem("ht_pending_ref", data.reference);
+          setPendingRef(data.reference);
+        }
+        if (isNativeAppShell()) {
+          window.open(data.url, "_blank", "noopener,noreferrer");
+          setMessage("Complete payment on the Paystack page, then come back here—it unlocks automatically!");
+        } else {
+          window.location.href = data.url;
+        }
+      } else {
+        setMessage(data.error || "Could not open Paystack checkout.");
+      }
     } catch {
       setMessage("Network error starting Paystack. Check connection and retry.");
     } finally { setBusy(false); }
   };
 
   const restorePro = async () => {
-    if (!restoreEmail.trim()) return setMessage("Enter your payment email or Owner code.");
+    if (!restoreEmail.trim()) return setMessage("Enter your payment email.");
     setBusy(true); setMessage("");
     try {
       const res = await fetchWithTimeout(
@@ -78,9 +128,9 @@ export default function PricingPage() {
         localStorage.setItem("ht_is_pro", "true");
         setIsPro(true);
         window.dispatchEvent(new Event("ht-usage-updated"));
-        setMessage(data.owner ? "Owner ∞ Unlimited unlocked on this device!" : "Pro subscription restored on this device!");
+        setMessage(data.owner ? "Owner ∞ Unlimited unlocked!" : "Pro subscription restored on this device!");
       } else {
-        setMessage("No active Pro payment or matching Owner key found.");
+        setMessage("No active Pro payment found for that email.");
       }
     } catch {
       setMessage("Network error checking access. Check connection and retry.");
@@ -97,6 +147,20 @@ export default function PricingPage() {
       {message && (
         <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-center text-sm font-bold text-emerald-900">
           {message}
+        </div>
+      )}
+
+      {pendingRef && !isPro && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 p-4 text-xs font-bold text-amber-900">
+          <span>Finished paying on Paystack?</span>
+          <button
+            type="button"
+            onClick={() => verifyReference(pendingRef)}
+            disabled={busy}
+            className="rounded-lg bg-emerald-600 px-4 py-2 text-white"
+          >
+            Verify Payment Now
+          </button>
         </div>
       )}
 
@@ -153,13 +217,13 @@ export default function PricingPage() {
       </div>
 
       <div className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5">
-        <div className="text-xs font-bold text-slate-700">Already upgraded or Owner? Unlock / Restore Access:</div>
+        <div className="text-xs font-bold text-slate-700">Already paid on another phone? Restore with your email:</div>
         <div className="flex flex-col gap-2 sm:flex-row">
           <input
-            type="text"
+            type="email"
             value={restoreEmail}
             onChange={(e) => setRestoreEmail(e.target.value)}
-            placeholder="Payment email or Owner Secret Code"
+            placeholder="Enter the email you used on Paystack"
             className="flex-1 rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm"
           />
           <button type="button" onClick={restorePro} disabled={busy} className="rounded-xl bg-slate-900 px-5 py-2.5 text-xs font-bold text-white">
