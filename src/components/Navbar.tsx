@@ -70,7 +70,7 @@ export default function Navbar() {
 
   const handleGoogleLogin = async () => {
     if (isNativeAppShell()) {
-      alert("To unlock Owner or Pro inside the Android app, tap 'Go Pro' and enter your Owner Secret Code or Payment Email under Restore Access!");
+      window.location.href = "/pricing";
       return;
     }
     if (!auth) return;
