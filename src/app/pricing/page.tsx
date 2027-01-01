@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import { Check, Crown, Loader2, ShieldCheck } from "lucide-react";
 import { CURRENCIES, CurrencyCode, detectDefaultCurrency } from "@/lib/appState";
+import { fetchWithTimeout, isNativeAppShell } from "@/lib/browserUtils";
 
 export default function PricingPage() {
   const [currency, setCurrency] = useState<CurrencyCode>("NGN");
@@ -20,7 +21,7 @@ export default function PricingPage() {
     const ref = new URLSearchParams(window.location.search).get("reference");
     if (ref) {
       setBusy(true);
-      fetch(`/api/billing/paystack?reference=${encodeURIComponent(ref)}`)
+      fetchWithTimeout(`/api/billing/paystack?reference=${encodeURIComponent(ref)}`, {}, 12000)
         .then((r) => r.json())
         .then((d) => {
           if (d.active) {
@@ -32,6 +33,7 @@ export default function PricingPage() {
             setMessage("Payment was not completed.");
           }
         })
+        .catch(() => setMessage("Could not verify payment right now."))
         .finally(() => setBusy(false));
     }
     return () => window.removeEventListener("ht-currency-updated", onCur);
@@ -41,14 +43,23 @@ export default function PricingPage() {
     if (!email.includes("@")) return setMessage("Please enter a valid email address.");
     setBusy(true); setMessage("");
     try {
-      const res = await fetch("/api/billing/paystack", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email, callbackUrl: `${window.location.origin}/pricing` }),
-      });
+      const callbackUrl = isNativeAppShell()
+        ? "https://digital-theatre.name.ng/pricing"
+        : `${window.location.origin}/pricing`;
+      const res = await fetchWithTimeout(
+        "/api/billing/paystack",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ email, callbackUrl }),
+        },
+        12000
+      );
       const data = await res.json();
       if (data.url) window.location.href = data.url;
       else setMessage(data.error || "Could not open Paystack checkout.");
+    } catch {
+      setMessage("Network error starting Paystack. Check connection and retry.");
     } finally { setBusy(false); }
   };
 
@@ -56,7 +67,11 @@ export default function PricingPage() {
     if (!restoreEmail.trim()) return setMessage("Enter your payment email or Owner code.");
     setBusy(true); setMessage("");
     try {
-      const res = await fetch(`/api/billing/paystack?email=${encodeURIComponent(restoreEmail.trim())}`);
+      const res = await fetchWithTimeout(
+        `/api/billing/paystack?email=${encodeURIComponent(restoreEmail.trim())}`,
+        {},
+        12000
+      );
       const data = await res.json();
       if (data.active) {
         if (data.owner) localStorage.setItem("ht_is_owner", "true");
@@ -67,6 +82,8 @@ export default function PricingPage() {
       } else {
         setMessage("No active Pro payment or matching Owner key found.");
       }
+    } catch {
+      setMessage("Network error checking access. Check connection and retry.");
     } finally { setBusy(false); }
   };
 
@@ -92,7 +109,7 @@ export default function PricingPage() {
           <ul className="space-y-2.5 text-sm text-slate-700">
             <li className="flex items-center gap-2"><Check className="h-4 w-4 text-emerald-600" /> 5 tool conversions per day</li>
             <li className="flex items-center gap-2"><Check className="h-4 w-4 text-emerald-600" /> All 49+ tools included</li>
-            <li className="flex items-center gap-2"><Check className="h-4 w-4 text-emerald-600" /> Installable mobile web app</li>
+            <li className="flex items-center gap-2"><Check className="h-4 w-4 text-emerald-600" /> Native mobile app &amp; web access</li>
             <li className="flex items-center gap-2 text-slate-400">• Ad-supported</li>
           </ul>
         </div>
@@ -136,7 +153,7 @@ export default function PricingPage() {
       </div>
 
       <div className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5">
-        <div className="text-xs font-bold text-slate-700">Already upgraded or Owner? Restore Access:</div>
+        <div className="text-xs font-bold text-slate-700">Already upgraded or Owner? Unlock / Restore Access:</div>
         <div className="flex flex-col gap-2 sm:flex-row">
           <input
             type="text"
