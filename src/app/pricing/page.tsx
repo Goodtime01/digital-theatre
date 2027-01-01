@@ -1,6 +1,6 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
-import { Check, Crown, Loader2, ShieldCheck } from "lucide-react";
+import { Check, Crown, ExternalLink, Loader2, ShieldCheck } from "lucide-react";
 import { CURRENCIES, CurrencyCode, detectDefaultCurrency } from "@/lib/appState";
 import { fetchWithTimeout, isNativeAppShell } from "@/lib/browserUtils";
 
@@ -9,6 +9,7 @@ export default function PricingPage() {
   const [email, setEmail] = useState("");
   const [restoreEmail, setRestoreEmail] = useState("");
   const [pendingRef, setPendingRef] = useState("");
+  const [checkoutUrl, setCheckoutUrl] = useState("");
   const [isPro, setIsPro] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
@@ -23,11 +24,12 @@ export default function PricingPage() {
         localStorage.removeItem("ht_pending_ref");
         localStorage.setItem("ht_is_pro", "true");
         setPendingRef("");
+        setCheckoutUrl("");
         setIsPro(true);
         window.dispatchEvent(new Event("ht-usage-updated"));
         setMessage("Payment verified! Hustler Pro is now active on this device.");
       } else if (!silent) {
-        setMessage("Payment not completed yet. Complete payment in Paystack, then tap Verify.");
+        setMessage("Payment not completed yet. Finish paying on Paystack, then tap Verify.");
       }
     } catch {
       if (!silent) setMessage("Could not verify payment right now. Check internet and tap Verify.");
@@ -67,8 +69,14 @@ export default function PricingPage() {
   }, [verifyReference]);
 
   const startPaystack = async () => {
-    if (!email.includes("@")) return setMessage("Please enter a valid email address.");
-    setBusy(true); setMessage("");
+    if (busy) return;
+    if (!email.trim().includes("@")) {
+      setMessage("Please enter a valid email address first.");
+      return;
+    }
+    setBusy(true);
+    setMessage("Connecting to Paystack...");
+    setCheckoutUrl("");
     try {
       const callbackUrl = isNativeAppShell()
         ? "https://digital-theatre.name.ng/pricing"
@@ -79,9 +87,9 @@ export default function PricingPage() {
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ email, callbackUrl }),
+          body: JSON.stringify({ email: email.trim(), callbackUrl }),
         },
-        12000
+        15000
       );
       const data = await res.json();
 
@@ -99,28 +107,28 @@ export default function PricingPage() {
           localStorage.setItem("ht_pending_ref", data.reference);
           setPendingRef(data.reference);
         }
-        if (isNativeAppShell()) {
-          window.open(data.url, "_blank", "noopener,noreferrer");
-          setMessage("Complete payment on the Paystack page, then come back here—it unlocks automatically!");
-        } else {
-          window.location.href = data.url;
-        }
+        setCheckoutUrl(data.url);
+        setMessage("Opening Paystack checkout...");
+        window.location.assign(data.url);
       } else {
-        setMessage(data.error || "Could not open Paystack checkout.");
+        setMessage(data.error || "Could not start Paystack checkout.");
       }
     } catch {
-      setMessage("Network error starting Paystack. Check connection and retry.");
-    } finally { setBusy(false); }
+      setMessage("Could not reach Paystack server. Make sure Vercel finished deploying and internet is on.");
+    } finally {
+      setBusy(false);
+    }
   };
 
   const restorePro = async () => {
+    if (busy) return;
     if (!restoreEmail.trim()) return setMessage("Enter your payment email.");
-    setBusy(true); setMessage("");
+    setBusy(true); setMessage("Checking access...");
     try {
       const res = await fetchWithTimeout(
         `/api/billing/paystack?email=${encodeURIComponent(restoreEmail.trim())}`,
         {},
-        12000
+        15000
       );
       const data = await res.json();
       if (data.active) {
@@ -144,12 +152,6 @@ export default function PricingPage() {
         <p className="mt-2 text-sm text-slate-600">Start free every day, or go Pro for unlimited speed and zero ads.</p>
       </div>
 
-      {message && (
-        <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-center text-sm font-bold text-emerald-900">
-          {message}
-        </div>
-      )}
-
       {pendingRef && !isPro && (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 p-4 text-xs font-bold text-amber-900">
           <span>Finished paying on Paystack?</span>
@@ -165,20 +167,7 @@ export default function PricingPage() {
       )}
 
       <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
-        <div className="space-y-4 rounded-2xl border border-slate-200 bg-white p-6">
-          <div className="text-sm font-bold text-slate-500">FREE PLAN</div>
-          <div className="text-3xl font-extrabold text-slate-900">
-            {CURRENCIES[currency].symbol}0 <span className="text-sm font-normal text-slate-500">/ forever</span>
-          </div>
-          <ul className="space-y-2.5 text-sm text-slate-700">
-            <li className="flex items-center gap-2"><Check className="h-4 w-4 text-emerald-600" /> 5 tool conversions per day</li>
-            <li className="flex items-center gap-2"><Check className="h-4 w-4 text-emerald-600" /> All 49+ tools included</li>
-            <li className="flex items-center gap-2"><Check className="h-4 w-4 text-emerald-600" /> Native mobile app &amp; web access</li>
-            <li className="flex items-center gap-2 text-slate-400">• Ad-supported</li>
-          </ul>
-        </div>
-
-        <div className="space-y-4 rounded-2xl border-2 border-emerald-600 bg-white p-6 shadow-md">
+        <div className="space-y-4 rounded-2xl border-2 border-emerald-600 bg-white p-6 shadow-md sm:order-2">
           <div className="inline-flex items-center gap-1.5 rounded-full bg-emerald-100 px-3 py-1 text-xs font-extrabold text-emerald-800">
             <Crown className="h-3.5 w-3.5" /> HUSTLER PRO
           </div>
@@ -211,8 +200,38 @@ export default function PricingPage() {
                 {busy && <Loader2 className="h-4 w-4 animate-spin" />}
                 Upgrade Now (Card / Transfer / OPay)
               </button>
+
+              {checkoutUrl && (
+                <a
+                  href={checkoutUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-emerald-600 bg-emerald-50 px-4 py-2.5 text-xs font-bold text-emerald-800"
+                >
+                  <ExternalLink className="h-4 w-4" /> Tap Here to Open Paystack Page
+                </a>
+              )}
             </div>
           )}
+
+          {message && (
+            <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-xs font-bold text-emerald-900">
+              {message}
+            </div>
+          )}
+        </div>
+
+        <div className="space-y-4 rounded-2xl border border-slate-200 bg-white p-6 sm:order-1">
+          <div className="text-sm font-bold text-slate-500">FREE PLAN</div>
+          <div className="text-3xl font-extrabold text-slate-900">
+            {CURRENCIES[currency].symbol}0 <span className="text-sm font-normal text-slate-500">/ forever</span>
+          </div>
+          <ul className="space-y-2.5 text-sm text-slate-700">
+            <li className="flex items-center gap-2"><Check className="h-4 w-4 text-emerald-600" /> 5 tool conversions per day</li>
+            <li className="flex items-center gap-2"><Check className="h-4 w-4 text-emerald-600" /> All 49+ tools included</li>
+            <li className="flex items-center gap-2"><Check className="h-4 w-4 text-emerald-600" /> Native mobile app &amp; web access</li>
+            <li className="flex items-center gap-2 text-slate-400">• Ad-supported</li>
+          </ul>
         </div>
       </div>
 
