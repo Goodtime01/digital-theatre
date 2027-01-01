@@ -3,18 +3,27 @@ import { NextResponse } from "next/server";
 export async function POST(req: Request) {
   try {
     const { email, callbackUrl } = await req.json();
-    const secret = process.env.PAYSTACK_SECRET_KEY;
-    if (!secret) return NextResponse.json({ error: "Paystack key not configured." }, { status: 500 });
-    if (!email || !String(email).includes("@")) {
+    const cleanEmail = String(email || "").trim();
+    if (!cleanEmail || !cleanEmail.includes("@")) {
       return NextResponse.json({ error: "Enter a valid email address." }, { status: 400 });
+    }
+
+    const ownerEmail = process.env.OWNER_EMAIL?.trim().toLowerCase();
+    if (ownerEmail && cleanEmail.toLowerCase() === ownerEmail) {
+      return NextResponse.json({ owner: true, active: true });
+    }
+
+    const secret = process.env.PAYSTACK_SECRET_KEY;
+    if (!secret) {
+      return NextResponse.json({ error: "Paystack key not configured on server." }, { status: 500 });
     }
 
     const res = await fetch("https://api.paystack.co/transaction/initialize", {
       method: "POST",
       headers: { Authorization: `Bearer ${secret}`, "Content-Type": "application/json" },
       body: JSON.stringify({
-        email: String(email).trim(),
-        amount: 450000,
+        email: cleanEmail,
+        amount: 450000, // ₦4,500 (~$3/mo)
         currency: "NGN",
         callback_url: callbackUrl,
         metadata: { plan: "hustler_pro_monthly" },
@@ -25,7 +34,10 @@ export async function POST(req: Request) {
     if (!res.ok || !data.status) {
       return NextResponse.json({ error: data?.message || "Could not start Paystack payment." }, { status: 400 });
     }
-    return NextResponse.json({ url: data.data.authorization_url });
+    return NextResponse.json({
+      url: data.data.authorization_url,
+      reference: data.data.reference,
+    });
   } catch {
     return NextResponse.json({ error: "Payment initialization failed." }, { status: 500 });
   }
@@ -37,11 +49,11 @@ export async function GET(req: Request) {
     const reference = searchParams.get("reference");
     const email = searchParams.get("email")?.trim() || "";
 
-    const ownerCode = process.env.OWNER_SECRET_CODE?.trim();
     const ownerEmail = process.env.OWNER_EMAIL?.trim().toLowerCase();
+    const ownerCode = process.env.OWNER_SECRET_CODE?.trim();
     if (
-      (ownerCode && email === ownerCode) ||
-      (ownerEmail && email.toLowerCase() === ownerEmail)
+      (ownerEmail && email.toLowerCase() === ownerEmail) ||
+      (ownerCode && email === ownerCode)
     ) {
       return NextResponse.json({ active: true, owner: true });
     }
