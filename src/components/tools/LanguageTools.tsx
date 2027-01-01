@@ -4,55 +4,86 @@ import { fetchWithTimeout, triggerBlobDownload } from "@/lib/browserUtils";
 import { Copy, Check, Download, Languages, Loader2, Share2 } from "lucide-react";
 
 const PIDGIN_RULES: [RegExp, string][] = [
-  [/\bgood morning\b/gi, "how far / morning o"], [/\bhow much is it\b/gi, "how much e be"],
-  [/\bbuy now\b/gi, "carry your own now"], [/\bfree delivery\b/gi, "free waybill / delivery dey free"],
-  [/\bdelivery\b/gi, "waybill"], [/\bavailable\b/gi, "dey ground"], [/\blimited stock\b/gi, "e no remain plenty again o"],
-  [/\bdon't miss out\b/gi, "no dull yourself o"], [/\bmessage us\b/gi, "enter our DM"],
-  [/\border now\b/gi, "drop your order sharp-sharp"], [/\bvery good\b/gi, "correct well-well"],
-  [/\boriginal\b/gi, "ogbonge original"], [/\baffordable\b/gi, "price wey no go tear pocket"],
-  [/\bwe have\b/gi, "we get"], [/\byou can\b/gi, "you fit"], [/\bplease\b/gi, "abeg"],
-  [/\bthank you\b/gi, "we appreciate you well-well"], [/\bmoney\b/gi, "kudi / bar"], [/\bfriend\b/gi, "my guy"],
+  [/\bhow are you doing\b/gi, "how you dey"],
+  [/\bhow are you\b/gi, "how far, how you dey"],
+  [/\bi am fine\b/gi, "i dey kampe"],
+  [/\bi'm fine\b/gi, "i dey alright"],
+  [/\bwhat's up\b/gi, "wetin dey sup"],
+  [/\bwhats up\b/gi, "wetin dey happen"],
+  [/\bgood morning\b/gi, "morning o, how far"],
+  [/\bgood afternoon\b/gi, "afternoon o"],
+  [/\bgood evening\b/gi, "evening o"],
+  [/\bhow much is it\b/gi, "how much e be"],
+  [/\bhow much\b/gi, "how much"],
+  [/\bno problem\b/gi, "no wahala"],
+  [/\bi don't know\b/gi, "i no sabi"],
+  [/\bi do not know\b/gi, "i no sabi"],
+  [/\bi understand\b/gi, "i grab"],
+  [/\bcome and buy\b/gi, "come carry your own"],
+  [/\bbuy now\b/gi, "carry your own now"],
+  [/\bfree delivery\b/gi, "free waybill / delivery dey free"],
+  [/\bdelivery\b/gi, "waybill"],
+  [/\bavailable\b/gi, "dey ground"],
+  [/\blimited stock\b/gi, "e no remain plenty again o"],
+  [/\bdon't miss out\b/gi, "no dull yourself o"],
+  [/\bmessage us\b/gi, "enter our DM"],
+  [/\border now\b/gi, "drop your order sharp-sharp"],
+  [/\bvery good\b/gi, "correct well-well"],
+  [/\boriginal\b/gi, "ogbonge original"],
+  [/\baffordable\b/gi, "price wey no go tear pocket"],
+  [/\bwe have\b/gi, "we get"],
+  [/\byou can\b/gi, "you fit"],
+  [/\bwhat is your name\b/gi, "wetin be your name"],
+  [/\bplease\b/gi, "abeg"],
+  [/\bthank you\b/gi, "we appreciate you well-well"],
+  [/\bmoney\b/gi, "kudi / bar"],
+  [/\bfriend\b/gi, "my guy"],
+  [/\btoday\b/gi, "today-today"],
 ];
 
 const LOCAL_PHRASEBOOK: Record<string, Record<string, string>> = {
   Yoruba: {
-    "good morning": "E kaaro", "thank you": "E se gan", "how much": "Eelo ni", "please": "E jowo",
-    "available": "O wa ni ile", "welcome": "E kaabo", "send account number": "E fi nomba akaunti ranse", "payment received": "A ti gba owo yin",
+    "good morning": "E kaaro", "how are you": "Bawo ni", "thank you": "E se gan", "how much": "Eelo ni",
+    "please": "E jowo", "available": "O wa ni ile", "welcome": "E kaabo", "send account number": "E fi nomba akaunti ranse",
+    "payment received": "A ti gba owo yin",
   },
   Hausa: {
-    "good morning": "Ina kwana", "thank you": "Na gode sosai", "how much": "Nawa ne", "please": "Don Allah",
-    "available": "Yana nan", "welcome": "Barka da zuwa", "send account number": "Aiko da lambar asusu", "payment received": "Mun karbi kudi",
+    "good morning": "Ina kwana", "how are you": "Yaya kake", "thank you": "Na gode sosai", "how much": "Nawa ne",
+    "please": "Don Allah", "available": "Yana nan", "welcome": "Barka da zuwa", "send account number": "Aiko da lambar asusu",
+    "payment received": "Mun karbi kudi",
   },
   Igbo: {
-    "good morning": "Ututu oma", "thank you": "Daalu nke ukwuu", "how much": "Ego ole", "please": "Biko",
-    "available": "O di n'aka", "welcome": "Nnoo", "send account number": "Zitere m akara akauntu gi", "payment received": "Anyi anatala ego gi",
+    "good morning": "Ututu oma", "how are you": "Kedu ka i mere", "thank you": "Daalu nke ukwuu", "how much": "Ego ole",
+    "please": "Biko", "available": "O di n'aka", "welcome": "Nnoo", "send account number": "Zitere m akara akauntu gi",
+    "payment received": "Anyi anatala ego gi",
   },
 };
 
 const GLOBAL_BASIC: Record<string, Record<string, string>> = {
   Spanish: {
-    "hello": "Hola", "good morning": "Buenos días", "thank you": "Muchas gracias", "please": "Por favor",
-    "how much": "¿Cuánto cuesta?", "yes": "Sí", "no": "No", "afraid": "Asustado / Con miedo",
+    "hello": "Hola", "good morning": "Buenos días", "how are you": "¿Cómo estás?", "thank you": "Muchas gracias",
+    "please": "Por favor", "how much": "¿Cuánto cuesta?", "yes": "Sí", "no": "No", "afraid": "Asustado / Con miedo",
     "welcome": "Bienvenido", "available": "Disponible", "order now": "Pide ahora", "friend": "Amigo",
   },
   French: {
-    "hello": "Bonjour", "good morning": "Bonjour", "thank you": "Merci beaucoup", "please": "S'il vous plaît",
-    "how much": "Combien ça coûte ?", "yes": "Oui", "no": "Non", "afraid": "Effrayé / Peur",
+    "hello": "Bonjour", "good morning": "Bonjour", "how are you": "Comment ça va ?", "thank you": "Merci beaucoup",
+    "please": "S'il vous plaît", "how much": "Combien ça coûte ?", "yes": "Oui", "no": "Non", "afraid": "Effrayé / Peur",
     "welcome": "Bienvenue", "available": "Disponible", "order now": "Commandez maintenant", "friend": "Ami",
   },
   Portuguese: {
-    "hello": "Olá", "good morning": "Bom dia", "thank you": "Muito obrigado", "please": "Por favor",
-    "how much": "Quanto custa?", "yes": "Sim", "no": "Não", "afraid": "Com medo",
+    "hello": "Olá", "good morning": "Bom dia", "how are you": "Tudo bem?", "thank you": "Muito obrigado",
+    "please": "Por favor", "how much": "Quanto custa?", "yes": "Sim", "no": "Não", "afraid": "Com medo",
     "welcome": "Bem-vindo", "available": "Disponível", "order now": "Peça agora", "friend": "Amigo",
   },
 };
 
 function offlineTranslate(slug: string, text: string, target: string): string {
-  const lower = text.trim().toLowerCase();
+  const clean = text.trim();
+  const lower = clean.toLowerCase();
   if (slug === "pidgin-translator") {
-    let out = text;
+    let out = clean;
     PIDGIN_RULES.forEach(([re, rep]) => { out = out.replace(re, rep); });
-    return out;
+    return out.charAt(0).toUpperCase() + out.slice(1);
   }
   if (slug === "nigerian-language-translator") {
     const dict = LOCAL_PHRASEBOOK[target] || LOCAL_PHRASEBOOK.Yoruba;
@@ -66,7 +97,7 @@ function offlineTranslate(slug: string, text: string, target: string): string {
   for (const [k, v] of Object.entries(gDict)) {
     if (lower.includes(k)) return `${v} (${target})`;
   }
-  return "Live translation server unreachable right now. Check GROQ_API_KEY in Vercel or retry in a moment.";
+  return "Live translation server unreachable right now. Add GROQ_API_KEY in Vercel or retry in a moment.";
 }
 
 export default function LanguageTools({ slug }: { slug: string }) {
