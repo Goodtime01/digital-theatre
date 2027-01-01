@@ -1,13 +1,19 @@
 "use client";
 
-export function resolveApiUrl(url: string): string {
-  if (!url.startsWith("/api/") || typeof window === "undefined") return url;
-  const win = window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } };
-  const isCapacitor =
-    Boolean(win.Capacitor?.isNativePlatform?.()) ||
+export function isNativeAppShell(): boolean {
+  if (typeof window === "undefined") return false;
+  return (
     window.location.protocol === "capacitor:" ||
-    (window.location.hostname === "localhost" && window.location.port === "");
-  return isCapacitor ? `https://digital-theatre.name.ng${url}` : url;
+    (window.location.hostname === "localhost" && window.location.port !== "3000")
+  );
+}
+
+export function apiUrl(path: string): string {
+  if (isNativeAppShell() && path.startsWith("/api/")) {
+    const base = (process.env.NEXT_PUBLIC_SITE_URL || "https://digital-theatre.name.ng").replace(/\/$/, "");
+    return `${base}${path}`;
+  }
+  return path;
 }
 
 export async function fetchWithTimeout(
@@ -15,7 +21,7 @@ export async function fetchWithTimeout(
   init: RequestInit = {},
   timeoutMs = 10000
 ): Promise<Response> {
-  const target = typeof input === "string" ? resolveApiUrl(input) : input;
+  const target = typeof input === "string" ? apiUrl(input) : input;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
