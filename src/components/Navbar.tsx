@@ -7,6 +7,7 @@ import { auth, isFirebaseConfigured } from "@/lib/firebase";
 import { restoreCloudToLocal, syncLocalToCloud } from "@/lib/cloudSync";
 import { LANG_LABELS, LangCode, setAppLang, useLang } from "@/lib/i18n";
 import { CURRENCIES, CurrencyCode, detectDefaultCurrency, getUsageState } from "@/lib/appState";
+import { fetchWithTimeout, isNativeAppShell } from "@/lib/browserUtils";
 
 export default function Navbar() {
   const [currency, setCurrency] = useState<CurrencyCode>("NGN");
@@ -28,7 +29,7 @@ export default function Navbar() {
           await restoreCloudToLocal(u.uid);
           if (u.email) {
             try {
-              const res = await fetch(`/api/billing/paystack?email=${encodeURIComponent(u.email)}`);
+              const res = await fetchWithTimeout(`/api/billing/paystack?email=${encodeURIComponent(u.email)}`, {}, 8000);
               const data = await res.json();
               if (data.owner) {
                 localStorage.setItem("ht_is_owner", "true");
@@ -68,6 +69,10 @@ export default function Navbar() {
   };
 
   const handleGoogleLogin = async () => {
+    if (isNativeAppShell()) {
+      alert("To unlock Owner or Pro inside the Android app, tap 'Go Pro' and enter your Owner Secret Code or Payment Email under Restore Access!");
+      return;
+    }
     if (!auth) return;
     try {
       await signInWithPopup(auth, new GoogleAuthProvider());
